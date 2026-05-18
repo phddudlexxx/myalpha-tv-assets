@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "slides": [
+    {
+      "id": "healing-streams-may",
+      "title": "Healing Streams Live",
+      "subtitle": "Saturday 8:00 PM WAT",
+      "imageUrl": "https://cdn.loveworld.tv/android/v1/slides/healing-streams-1920.jpg",
+      "order": 0,
+      "startsAt": "2026-05-01T00:00:00Z",
+      "endsAt": "2026-06-30T23:59:59Z"
+    },
+    {
+      "id": "prayerthon",
+      "title": "Prayerthon with Pastor Chris",
+      "subtitle": "Watch on Prayerthon Live",
+      "imageUrl": "https://cdn.loveworld.tv/android/v1/slides/prayerthon-1920.jpg",
+      "order": 1
+    },
+    {
+      "id": "pcdl-feature",
+      "title": "Pastor Chris Digital Library",
+      "subtitle": "Browse teaching series on PCDL",
+      "imageUrl": "https://cdn.loveworld.tv/android/v1/slides/pcdl-promo-1920.jpg",
+      "order": 2
+    }
+  ]
+}
