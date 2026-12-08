@@ -45,11 +45,14 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
                   (or <code>brew install blackhole-2ch</code>)
                 </li>
                 <li>Allow the installer in System Settings → Privacy &amp; Security if macOS blocks it</li>
-                <li>Restart Chrome/Safari after installing so the new device appears</li>
+                <li>
+                  After install, quit and reopen the browser you use for CallPatch so BlackHole
+                  shows up in the device list
+                </li>
               </ul>
             </li>
             <li>
-              <strong>In CallPatch (this browser on your Mac)</strong>
+              <strong>In CallPatch (any browser on your Mac)</strong>
               <ul>
                 <li>Your microphone = built-in or headset mic</li>
                 <li>Call output = <em>BlackHole 2ch</em></li>
@@ -80,8 +83,9 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
           </ol>
 
           <aside className="callout">
-            Use Chrome or Edge for CallPatch. They let you pick BlackHole as the call output. Safari
-            often cannot switch output devices.
+            CallPatch runs in whatever browser you already use. Safari 18.4+ can select BlackHole as
+            output; older Safari may not. WhatsApp Desktop does not need that browser — only
+            CallPatch does.
           </aside>
         </div>
 

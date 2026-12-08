@@ -217,8 +217,8 @@ export default function App() {
             <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
               BlackHole 2ch
             </a>
-            , reopen this page in Chrome, then Refresh devices. WhatsApp Desktop must use BlackHole
-            as its microphone.
+            , then reopen CallPatch in your browser and Refresh devices. WhatsApp Desktop must use
+            BlackHole as its microphone.
           </>
         )}
       </p>
@@ -269,7 +269,7 @@ export default function App() {
             <p className="warn">
               {blackHoleFound
                 ? 'Select BlackHole 2ch as call output so WhatsApp can hear the mix.'
-                : 'BlackHole not found. Install BlackHole 2ch, restart Chrome, then Refresh devices.'}
+                : 'BlackHole not found. Install BlackHole 2ch, reopen this page, then Refresh devices.'}
             </p>
           ) : null}
 

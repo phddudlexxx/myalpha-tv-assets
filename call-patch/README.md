@@ -11,7 +11,7 @@ WhatsApp Desktop cannot take audio from a web page directly. CallPatch mixes you
 ## Mac setup (WhatsApp Desktop)
 
 1. Install BlackHole 2ch from [existential.audio/blackhole](https://existential.audio/blackhole/) or `brew install blackhole-2ch`
-2. Open CallPatch in **Chrome** or **Edge** (needed to select BlackHole as output)
+2. Open CallPatch in your usual browser (Safari 18.4+, Chrome, Edge, or Firefox). After installing BlackHole, reopen that browser once so the new device appears.
 3. In CallPatch:
    - Microphone = your real mic
    - Call output = **BlackHole 2ch**
@@ -40,5 +40,5 @@ npm run preview
 ## Notes
 
 - Prefer headphones when Monitor is on.
-- After installing BlackHole, restart the browser so the device appears.
+- After installing BlackHole, reopen the browser you use for CallPatch so the device appears.
 - WhatsApp on iPhone/Android cannot pick BlackHole; use WhatsApp Desktop on the Mac running CallPatch.
