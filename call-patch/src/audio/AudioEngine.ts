@@ -1,0 +1,389 @@
+export type DeviceInfo = {
+  deviceId: string
+  label: string
+}
+
+export type EngineState = {
+  running: boolean
+  micMuted: boolean
+  musicPlaying: boolean
+  musicEnded: boolean
+  musicName: string | null
+  micLevel: number
+  musicLevel: number
+  outLevel: number
+  position: number
+  duration: number
+}
+
+type Listener = (state: EngineState) => void
+
+/**
+ * Mixes microphone + music into one stream, then plays that mix to a chosen
+ * output device (typically a virtual cable). WhatsApp should use the matching
+ * virtual microphone so listeners hear the mix. Muting here only silences the
+ * real mic — music keeps flowing to the call.
+ */
+export class AudioEngine {
+  private ctx: AudioContext | null = null
+  private micStream: MediaStream | null = null
+  private micSource: MediaStreamAudioSourceNode | null = null
+  private micGain: GainNode | null = null
+  private musicGain: GainNode | null = null
+  private masterGain: GainNode | null = null
+  private monitorGain: GainNode | null = null
+  private musicEl: HTMLAudioElement | null = null
+  private musicSource: MediaElementAudioSourceNode | null = null
+  private callDest: MediaStreamAudioDestinationNode | null = null
+  private callAudio: HTMLAudioElement | null = null
+  private micAnalyser: AnalyserNode | null = null
+  private musicAnalyser: AnalyserNode | null = null
+  private outAnalyser: AnalyserNode | null = null
+  private raf = 0
+  private listeners = new Set<Listener>()
+  private musicObjectUrl: string | null = null
+
+  private state: EngineState = {
+    running: false,
+    micMuted: false,
+    musicPlaying: false,
+    musicEnded: false,
+    musicName: null,
+    micLevel: 0,
+    musicLevel: 0,
+    outLevel: 0,
+    position: 0,
+    duration: 0,
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn)
+    fn(this.state)
+    return () => this.listeners.delete(fn)
+  }
+
+  getState(): EngineState {
+    return this.state
+  }
+
+  private emit(patch: Partial<EngineState>) {
+    this.state = { ...this.state, ...patch }
+    for (const fn of this.listeners) fn(this.state)
+  }
+
+  static async listInputs(): Promise<DeviceInfo[]> {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    return devices
+      .filter((d) => d.kind === 'audioinput')
+      .map((d) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Microphone (${d.deviceId.slice(0, 6)})`,
+      }))
+  }
+
+  static async listOutputs(): Promise<DeviceInfo[]> {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    return devices
+      .filter((d) => d.kind === 'audiooutput')
+      .map((d) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Speaker (${d.deviceId.slice(0, 6)})`,
+      }))
+  }
+
+  async start(opts: {
+    micDeviceId?: string
+    callOutputId?: string
+    monitor: boolean
+  }): Promise<void> {
+    await this.stop()
+
+    const ctx = new AudioContext()
+    this.ctx = ctx
+
+    const micConstraints: MediaStreamConstraints = {
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        ...(opts.micDeviceId ? { deviceId: { exact: opts.micDeviceId } } : {}),
+      },
+      video: false,
+    }
+
+    this.micStream = await navigator.mediaDevices.getUserMedia(micConstraints)
+    this.micSource = ctx.createMediaStreamSource(this.micStream)
+    this.micGain = ctx.createGain()
+    this.micGain.gain.value = this.state.micMuted ? 0 : 1
+
+    this.musicGain = ctx.createGain()
+    this.musicGain.gain.value = 0.85
+    this.masterGain = ctx.createGain()
+    this.masterGain.gain.value = 1
+    this.monitorGain = ctx.createGain()
+    this.monitorGain.gain.value = opts.monitor ? 0.35 : 0
+
+    this.micAnalyser = ctx.createAnalyser()
+    this.musicAnalyser = ctx.createAnalyser()
+    this.outAnalyser = ctx.createAnalyser()
+    for (const a of [this.micAnalyser, this.musicAnalyser, this.outAnalyser]) {
+      a.fftSize = 256
+      a.smoothingTimeConstant = 0.7
+    }
+
+    this.callDest = ctx.createMediaStreamDestination()
+    this.callAudio = new Audio()
+    this.callAudio.autoplay = true
+    this.callAudio.srcObject = this.callDest.stream
+    if (opts.callOutputId && 'setSinkId' in this.callAudio) {
+      try {
+        await (this.callAudio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> }).setSinkId(
+          opts.callOutputId,
+        )
+      } catch (err) {
+        console.warn('Could not set call output device', err)
+      }
+    }
+    await this.callAudio.play().catch(() => undefined)
+
+    // Graph: mic -> micGain -> micAnalyser -> master
+    //        music -> musicGain -> musicAnalyser -> master
+    //        master -> outAnalyser -> callDest (+ optional monitor to speakers)
+    this.micSource.connect(this.micGain)
+    this.micGain.connect(this.micAnalyser)
+    this.micAnalyser.connect(this.masterGain)
+
+    this.musicGain.connect(this.musicAnalyser)
+    this.musicAnalyser.connect(this.masterGain)
+
+    this.masterGain.connect(this.outAnalyser)
+    this.outAnalyser.connect(this.callDest)
+    this.outAnalyser.connect(this.monitorGain)
+    this.monitorGain.connect(ctx.destination)
+
+    if (this.musicEl && !this.musicSource) {
+      this.attachMusicElement(this.musicEl)
+    }
+
+    this.emit({ running: true })
+    this.tick()
+  }
+
+  private attachMusicElement(el: HTMLAudioElement) {
+    if (!this.ctx || !this.musicGain) return
+    if (this.musicSource) {
+      try {
+        this.musicSource.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.musicSource = this.ctx.createMediaElementSource(el)
+    this.musicSource.connect(this.musicGain)
+  }
+
+  async loadMusic(file: File): Promise<void> {
+    if (this.musicObjectUrl) URL.revokeObjectURL(this.musicObjectUrl)
+    this.musicObjectUrl = URL.createObjectURL(file)
+
+    const el = new Audio()
+    el.preload = 'auto'
+    el.crossOrigin = 'anonymous'
+    el.src = this.musicObjectUrl
+    el.loop = false
+
+    await new Promise<void>((resolve, reject) => {
+      el.onloadedmetadata = () => resolve()
+      el.onerror = () => reject(new Error('Could not load that audio file'))
+    })
+
+    el.onended = () => {
+      this.emit({ musicPlaying: false, musicEnded: true, position: el.duration || 0 })
+    }
+    el.ontimeupdate = () => {
+      this.emit({ position: el.currentTime, duration: el.duration || 0 })
+    }
+
+    // MediaElementSource can only be created once per element; rebuild if needed
+    if (this.musicSource) {
+      try {
+        this.musicSource.disconnect()
+      } catch {
+        /* ignore */
+      }
+      this.musicSource = null
+    }
+    this.musicEl = el
+    if (this.ctx && this.musicGain) {
+      this.attachMusicElement(el)
+    }
+
+    this.emit({
+      musicName: file.name,
+      musicPlaying: false,
+      musicEnded: false,
+      position: 0,
+      duration: el.duration || 0,
+    })
+  }
+
+  async playMusic(): Promise<void> {
+    if (!this.musicEl) throw new Error('Load an audio file first')
+    if (!this.state.running) throw new Error('Start the patch session first')
+    if (this.ctx?.state === 'suspended') await this.ctx.resume()
+    if (this.state.musicEnded || this.musicEl.ended) {
+      this.musicEl.currentTime = 0
+    }
+    await this.musicEl.play()
+    this.emit({ musicPlaying: true, musicEnded: false })
+  }
+
+  pauseMusic(): void {
+    this.musicEl?.pause()
+    this.emit({ musicPlaying: false })
+  }
+
+  stopMusic(): void {
+    if (!this.musicEl) return
+    this.musicEl.pause()
+    this.musicEl.currentTime = 0
+    this.emit({ musicPlaying: false, musicEnded: false, position: 0 })
+  }
+
+  seekMusic(seconds: number): void {
+    if (!this.musicEl || !Number.isFinite(seconds)) return
+    this.musicEl.currentTime = Math.max(0, Math.min(seconds, this.musicEl.duration || seconds))
+    this.emit({ position: this.musicEl.currentTime })
+  }
+
+  setMicMuted(muted: boolean): void {
+    if (this.micGain && this.ctx) {
+      this.micGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02)
+    }
+    this.emit({ micMuted: muted })
+  }
+
+  setMusicVolume(value: number): void {
+    const v = Math.max(0, Math.min(1, value))
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02)
+    }
+  }
+
+  setMasterVolume(value: number): void {
+    const v = Math.max(0, Math.min(1.5, value))
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02)
+    }
+  }
+
+  setMonitor(enabled: boolean): void {
+    if (this.monitorGain && this.ctx) {
+      this.monitorGain.gain.setTargetAtTime(enabled ? 0.35 : 0, this.ctx.currentTime, 0.02)
+    }
+  }
+
+  async setCallOutput(deviceId: string): Promise<void> {
+    if (!this.callAudio || !('setSinkId' in this.callAudio)) return
+    await (this.callAudio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> }).setSinkId(
+      deviceId,
+    )
+  }
+
+  private levelFrom(analyser: AnalyserNode | null): number {
+    if (!analyser) return 0
+    const data = new Uint8Array(analyser.fftSize)
+    analyser.getByteTimeDomainData(data)
+    let sum = 0
+    for (let i = 0; i < data.length; i++) {
+      const v = (data[i]! - 128) / 128
+      sum += v * v
+    }
+    return Math.min(1, Math.sqrt(sum / data.length) * 4)
+  }
+
+  private tick = () => {
+    this.emit({
+      micLevel: this.levelFrom(this.micAnalyser),
+      musicLevel: this.levelFrom(this.musicAnalyser),
+      outLevel: this.levelFrom(this.outAnalyser),
+    })
+    this.raf = requestAnimationFrame(this.tick)
+  }
+
+  async stop(): Promise<void> {
+    cancelAnimationFrame(this.raf)
+    this.musicEl?.pause()
+    this.callAudio?.pause()
+    if (this.callAudio) this.callAudio.srcObject = null
+
+    this.micStream?.getTracks().forEach((t) => t.stop())
+    this.micStream = null
+
+    try {
+      this.micSource?.disconnect()
+      this.micGain?.disconnect()
+      this.musicSource?.disconnect()
+      this.musicGain?.disconnect()
+      this.masterGain?.disconnect()
+      this.monitorGain?.disconnect()
+      this.micAnalyser?.disconnect()
+      this.musicAnalyser?.disconnect()
+      this.outAnalyser?.disconnect()
+      this.callDest?.disconnect()
+    } catch {
+      /* ignore */
+    }
+
+    this.micSource = null
+    this.micGain = null
+    this.musicSource = null
+    this.musicGain = null
+    this.masterGain = null
+    this.monitorGain = null
+    this.micAnalyser = null
+    this.musicAnalyser = null
+    this.outAnalyser = null
+    this.callDest = null
+    this.callAudio = null
+
+    // Keep musicEl so reload isn't required after stop/start, but MediaElementSource
+    // cannot be recreated on the same element — drop it so a new session can attach.
+    if (this.musicEl && this.musicObjectUrl) {
+      const src = this.musicObjectUrl
+      const name = this.state.musicName
+      const pos = this.musicEl.currentTime
+      const dur = this.musicEl.duration || 0
+      this.musicEl = new Audio()
+      this.musicEl.preload = 'auto'
+      this.musicEl.src = src
+      this.musicEl.currentTime = pos
+      this.musicEl.onended = () => {
+        this.emit({ musicPlaying: false, musicEnded: true, position: this.musicEl?.duration || 0 })
+      }
+      this.musicEl.ontimeupdate = () => {
+        if (!this.musicEl) return
+        this.emit({ position: this.musicEl.currentTime, duration: this.musicEl.duration || 0 })
+      }
+      this.emit({ musicName: name, position: pos, duration: dur, musicPlaying: false })
+    }
+
+    await this.ctx?.close().catch(() => undefined)
+    this.ctx = null
+    this.emit({
+      running: false,
+      musicPlaying: false,
+      micLevel: 0,
+      musicLevel: 0,
+      outLevel: 0,
+    })
+  }
+
+  dispose(): void {
+    void this.stop()
+    if (this.musicObjectUrl) URL.revokeObjectURL(this.musicObjectUrl)
+    this.musicObjectUrl = null
+    this.musicEl = null
+    this.listeners.clear()
+  }
+}

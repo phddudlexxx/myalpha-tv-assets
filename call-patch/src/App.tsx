@@ -1,0 +1,408 @@
+import { useEffect, useRef, useState } from 'react'
+import { AudioEngine, type DeviceInfo, type EngineState } from './audio/AudioEngine'
+import { LevelMeter } from './components/LevelMeter'
+import { SetupGuide } from './components/SetupGuide'
+import './App.css'
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+function looksLikeBlackHole(label: string): boolean {
+  const l = label.toLowerCase()
+  return l.includes('blackhole') || l.includes('black hole')
+}
+
+function looksLikeVirtualCable(label: string): boolean {
+  const l = label.toLowerCase()
+  return (
+    looksLikeBlackHole(label) ||
+    l.includes('cable') ||
+    l.includes('vb-audio') ||
+    l.includes('virt') ||
+    l.includes('null') ||
+    l.includes('monitor of')
+  )
+}
+
+const idleState: EngineState = {
+  running: false,
+  micMuted: false,
+  musicPlaying: false,
+  musicEnded: false,
+  musicName: null,
+  micLevel: 0,
+  musicLevel: 0,
+  outLevel: 0,
+  position: 0,
+  duration: 0,
+}
+
+export default function App() {
+  const engineRef = useRef<AudioEngine | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const [inputs, setInputs] = useState<DeviceInfo[]>([])
+  const [outputs, setOutputs] = useState<DeviceInfo[]>([])
+  const [micId, setMicId] = useState('')
+  const [outId, setOutId] = useState('')
+  const [monitor, setMonitor] = useState(true)
+  const [musicVol, setMusicVol] = useState(0.85)
+  const [masterVol, setMasterVol] = useState(1)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [state, setState] = useState<EngineState>(idleState)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    const engine = new AudioEngine()
+    engineRef.current = engine
+    const unsub = engine.subscribe(setState)
+    setReady(true)
+    return () => {
+      unsub()
+      engine.dispose()
+      engineRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    engineRef.current?.setMusicVolume(musicVol)
+  }, [musicVol, ready])
+
+  useEffect(() => {
+    engineRef.current?.setMasterVolume(masterVol)
+  }, [masterVol, ready])
+
+  useEffect(() => {
+    engineRef.current?.setMonitor(monitor)
+  }, [monitor, ready])
+
+  async function refreshDevices() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((t) => t.stop())
+    } catch {
+      /* labels may stay generic until granted */
+    }
+    const [ins, outs] = await Promise.all([AudioEngine.listInputs(), AudioEngine.listOutputs()])
+    setInputs(ins)
+    setOutputs(outs)
+    setMicId((prev) => prev || ins[0]?.deviceId || '')
+    setOutId((prev) => {
+      if (prev) {
+        const stillThere = outs.some((d) => d.deviceId === prev)
+        if (stillThere) return prev
+      }
+      const blackHole = outs.find((d) => looksLikeBlackHole(d.label))
+      const virtual = outs.find((d) => looksLikeVirtualCable(d.label))
+      return blackHole?.deviceId || virtual?.deviceId || outs[0]?.deviceId || ''
+    })
+  }
+
+  useEffect(() => {
+    void refreshDevices()
+    const onChange = () => void refreshDevices()
+    navigator.mediaDevices?.addEventListener?.('devicechange', onChange)
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', onChange)
+  }, [])
+
+  async function startSession() {
+    const engine = engineRef.current
+    if (!engine) return
+    setError(null)
+    setBusy(true)
+    try {
+      await engine.start({
+        micDeviceId: micId || undefined,
+        callOutputId: outId || undefined,
+        monitor,
+      })
+      engine.setMusicVolume(musicVol)
+      engine.setMasterVolume(masterVol)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start audio session')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function stopSession() {
+    setBusy(true)
+    try {
+      await engineRef.current?.stop()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file || !engineRef.current) return
+    setError(null)
+    try {
+      await engineRef.current.loadMusic(file)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load audio')
+    }
+  }
+
+  async function togglePlay() {
+    const engine = engineRef.current
+    if (!engine) return
+    setError(null)
+    try {
+      if (state.musicPlaying) engine.pauseMusic()
+      else await engine.playMusic()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Playback failed')
+    }
+  }
+
+  async function onOutputChange(id: string) {
+    setOutId(id)
+    if (state.running) {
+      try {
+        await engineRef.current?.setCallOutput(id)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Could not switch output')
+      }
+    }
+  }
+
+  const selectedOut = outputs.find((d) => d.deviceId === outId)
+  const blackHoleFound = outputs.some((d) => looksLikeBlackHole(d.label))
+  const blackHoleSelected = selectedOut ? looksLikeBlackHole(selectedOut.label) : false
+
+  return (
+    <div className="app">
+      <div className="atmosphere" aria-hidden />
+
+      <header className="hero">
+        <p className="brand">CallPatch</p>
+        <h1>Send audio into your WhatsApp cell meeting</h1>
+        <p className="tagline">
+          Built for WhatsApp Desktop on Mac. Play worship or a message to everyone. Mute your mic
+          here — the track still reaches your listeners.
+        </p>
+        <div className="hero__actions">
+          {!state.running ? (
+            <button type="button" className="btn btn--primary" disabled={busy || !ready} onClick={() => void startSession()}>
+              Start session
+            </button>
+          ) : (
+            <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void stopSession()}>
+              End session
+            </button>
+          )}
+          <button type="button" className="btn btn--ghost" onClick={() => setGuideOpen(true)}>
+            Mac setup guide
+          </button>
+        </div>
+      </header>
+
+      <p className="mac-strip">
+        {blackHoleFound ? (
+          <>
+            <strong>Mac path:</strong> Call output → <code>BlackHole 2ch</code>. In WhatsApp Desktop
+            set Microphone to <code>BlackHole 2ch</code>, speakers to your headphones. Mute only in
+            CallPatch while music plays.
+          </>
+        ) : (
+          <>
+            <strong>First step on Mac:</strong> install{' '}
+            <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
+              BlackHole 2ch
+            </a>
+            , reopen this page in Chrome, then Refresh devices. WhatsApp Desktop must use BlackHole
+            as its microphone.
+          </>
+        )}
+      </p>
+
+      <main className="console">
+        <section className="panel devices">
+          <h2>Route audio</h2>
+          <p className="panel__hint">
+            Mic comes in here. Mixed sound goes out to BlackHole. WhatsApp Desktop must use
+            BlackHole as its microphone.
+          </p>
+
+          <label className="field">
+            <span>Your microphone</span>
+            <select value={micId} onChange={(e) => setMicId(e.target.value)} disabled={state.running}>
+              {inputs.length === 0 && <option value="">No microphones found</option>}
+              {inputs.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
+            <span>Call output (BlackHole)</span>
+            <select value={outId} onChange={(e) => void onOutputChange(e.target.value)}>
+              {outputs.length === 0 && <option value="">No outputs found</option>}
+              {outputs.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label}
+                  {looksLikeBlackHole(d.label)
+                    ? ' · use this'
+                    : looksLikeVirtualCable(d.label)
+                      ? ' · virtual'
+                      : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {blackHoleSelected ? (
+            <p className="ok">
+              Output is BlackHole. Set WhatsApp Desktop → Settings → Microphone to the same
+              BlackHole device, and keep WhatsApp unmuted while music plays.
+            </p>
+          ) : outputs.length > 0 ? (
+            <p className="warn">
+              {blackHoleFound
+                ? 'Select BlackHole 2ch as call output so WhatsApp can hear the mix.'
+                : 'BlackHole not found. Install BlackHole 2ch, restart Chrome, then Refresh devices.'}
+            </p>
+          ) : null}
+
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={monitor}
+              onChange={(e) => setMonitor(e.target.checked)}
+            />
+            <span>Monitor mix on my speakers / headphones</span>
+          </label>
+
+          <button type="button" className="btn btn--ghost btn--small" onClick={() => void refreshDevices()}>
+            Refresh devices
+          </button>
+        </section>
+
+        <section className="panel transport">
+          <h2>Meeting audio</h2>
+
+          <div className="file-row">
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => fileRef.current?.click()}
+            >
+              {state.musicName ? 'Change file' : 'Load audio file'}
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
+              hidden
+              onChange={(e) => void onFile(e.target.files?.[0])}
+            />
+            <p className="file-name">{state.musicName ?? 'No file loaded yet'}</p>
+          </div>
+
+          <div className="transport__controls">
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={!state.running || !state.musicName}
+              onClick={() => void togglePlay()}
+            >
+              {state.musicPlaying ? 'Pause' : 'Play into call'}
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              disabled={!state.musicName}
+              onClick={() => engineRef.current?.stopMusic()}
+            >
+              Stop
+            </button>
+            <button
+              type="button"
+              className={`btn mic-btn ${state.micMuted ? 'mic-btn--muted' : ''}`}
+              disabled={!state.running}
+              onClick={() => engineRef.current?.setMicMuted(!state.micMuted)}
+            >
+              {state.micMuted ? 'Mic muted — music still on' : 'Mute my mic'}
+            </button>
+          </div>
+
+          <label className="seek">
+            <span>
+              {formatTime(state.position)} / {formatTime(state.duration)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={state.duration || 0}
+              step={0.1}
+              value={state.position}
+              disabled={!state.musicName}
+              onChange={(e) => engineRef.current?.seekMusic(Number(e.target.value))}
+            />
+          </label>
+
+          <div className="volumes">
+            <label className="field">
+              <span>Music level</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={musicVol}
+                onChange={(e) => setMusicVol(Number(e.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Master to call</span>
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.01}
+                value={masterVol}
+                onChange={(e) => setMasterVol(Number(e.target.value))}
+              />
+            </label>
+          </div>
+
+          <div className="meters">
+            <LevelMeter label="Mic" level={state.micLevel} muted={state.micMuted} />
+            <LevelMeter label="Music" level={state.musicLevel} />
+            <LevelMeter label="To call" level={state.outLevel} />
+          </div>
+
+          {state.running && (
+            <p className="status status--live">
+              Session live{state.micMuted ? ' · your mic is muted in CallPatch' : ' · mic open'}
+              {state.musicPlaying ? ' · music playing to call' : ''}
+            </p>
+          )}
+          {error && <p className="status status--error">{error}</p>}
+        </section>
+      </main>
+
+      <footer className="foot">
+        <p>
+          Mute in CallPatch, not in WhatsApp, when you want silence from yourself while the track
+          keeps going.
+        </p>
+      </footer>
+
+      <SetupGuide
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        blackHoleFound={blackHoleFound}
+      />
+    </div>
+  )
+}

@@ -1,0 +1,44 @@
+# CallPatch
+
+Patch music or a recorded message into a **WhatsApp Desktop** cell meeting on **Mac**. Mute your microphone in CallPatch while the track still reaches every listener.
+
+## Why BlackHole is required
+
+WhatsApp Desktop cannot take audio from a web page directly. CallPatch mixes your mic + an audio file and plays that mix into **[BlackHole 2ch](https://existential.audio/blackhole/)**. WhatsApp uses BlackHole as its microphone, so the meeting hears whatever CallPatch sends.
+
+**Mute in CallPatch, not in WhatsApp.** WhatsApp mute silences BlackHole entirely (including music).
+
+## Mac setup (WhatsApp Desktop)
+
+1. Install BlackHole 2ch from [existential.audio/blackhole](https://existential.audio/blackhole/) or `brew install blackhole-2ch`
+2. Open CallPatch in **Chrome** or **Edge** (needed to select BlackHole as output)
+3. In CallPatch:
+   - Microphone = your real mic
+   - Call output = **BlackHole 2ch**
+   - Monitor on + headphones (avoids echo)
+4. In WhatsApp Desktop → Settings → Audio / Voice & video:
+   - Microphone = **BlackHole 2ch**
+   - Speaker = headphones / Mac speakers (not BlackHole)
+5. Join the call → **Start session** → load audio → **Play into call**
+6. Use **Mute my mic** when only the track should be heard; unmute when you speak
+
+## Run locally
+
+```bash
+cd call-patch
+npm install
+npm run dev
+```
+
+## Build
+
+```bash
+npm run build
+npm run preview
+```
+
+## Notes
+
+- Prefer headphones when Monitor is on.
+- After installing BlackHole, restart the browser so the device appears.
+- WhatsApp on iPhone/Android cannot pick BlackHole; use WhatsApp Desktop on the Mac running CallPatch.
