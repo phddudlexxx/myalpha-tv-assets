@@ -27,4 +27,10 @@ else
   source .venv/bin/activate
 fi
 
-python mac_mixer.py "$@"
+# Default: open the desktop UI. Pass --cli for the old terminal controls.
+if [ "${1:-}" = "--cli" ]; then
+  shift
+  python mac_mixer_cli.py "$@"
+else
+  python mac_gui.py "$@"
+fi
