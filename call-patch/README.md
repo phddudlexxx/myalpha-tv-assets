@@ -7,11 +7,11 @@ Play music/messages into a WhatsApp cell meeting on Mac. Mute your mic while the
 After `git pull`:
 
 1. Open Finder → `myalpha-tv-assets/call-patch/native/`
-2. Double-click **`CallPatch.app`**  
+2. Double-click **`CallPatch.app`** (green **CP** icon)  
    (or **`Start CallPatch.command`** if macOS blocks the app the first time)
 3. Terminal opens and runs CallPatch → browser UI at **http://127.0.0.1:8765**
 
-Drag `CallPatch.app` to your Dock or Desktop for next time. If it’s already running, the launcher just reopens the UI.
+Drag `CallPatch.app` to your Dock or Desktop for next time. If it’s already running, the launcher just reopens the UI. If the icon still looks generic after pull, move the app out of the folder and back, or log out/in once so Finder refreshes.
 
 First run may ask macOS to allow Terminal / the app — click Open.
 
