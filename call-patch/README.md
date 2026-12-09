@@ -1,43 +1,54 @@
 # CallPatch
 
-Patch music or a recorded message into a **WhatsApp Desktop** cell meeting on **Mac**.
+Send music/messages into a **WhatsApp** cell meeting on **Mac**, with mic mute that still lets the track through.
 
-## Reliable Mac setup (Multi-Output)
+## Use the native Mac mixer (recommended)
 
-Browsers often fail to send audio straight into BlackHole. This path works:
+The browser version is unreliable for WhatsApp. Use the native tool:
 
-1. Install [BlackHole 2ch](https://existential.audio/blackhole/)
-2. Open **Audio MIDI Setup** → `+` → **Create Multi-Output Device**
-3. Tick **Headphones** (or speakers) **and BlackHole 2ch**
-4. **System Settings → Sound → Output** → that Multi-Output Device
-5. **System Settings → Sound → Input** → **BlackHole 2ch**
-6. Quit and reopen **WhatsApp Desktop**
-7. Run CallPatch with **Mac Multi-Output mode** checked:
-   ```bash
-   cd call-patch
-   npm install
-   npm run dev
-   ```
-8. Mic = **MacBook Pro Microphone** → Start session → **Play into call**
-9. Confirm **Sound → Input** (BlackHole) meter moves while music plays
-10. Mute in **CallPatch**, not WhatsApp. Use **headphones** to avoid feedback.
+### One-time setup
+1. Install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`)
+2. Install ffmpeg if needed: `brew install ffmpeg`
+3. **Audio MIDI Setup** → `+` → **Create Multi-Output Device** → tick **Headphones** + **BlackHole 2ch**
+4. **Sound → Output** → that Multi-Output Device (so you can hear)
+5. **Sound → Input** → **BlackHole 2ch** (so WhatsApp hears the mix)
+6. Quit and reopen WhatsApp Desktop (or use WhatsApp Web and set mic to BlackHole)
 
-## Why this works
+### Run
+```bash
+cd call-patch/native
+chmod +x run.sh
+./run.sh --file ~/path/to/your-audio-or-video.mp4
+```
 
-CallPatch plays the mic+music mix to the Mac’s system output. The Multi-Output Device copies that sound to BlackHole. WhatsApp uses BlackHole as its microphone, so the meeting hears the mix.
+First run creates a Python venv and installs `sounddevice`.
 
-## BlackHole meter moves, but WhatsApp is silent
+When prompted, pick:
+- **Input:** MacBook Pro Microphone (not BlackHole)
+- **Output:** your Multi-Output Device (or BlackHole 2ch)
 
-CallPatch is working. WhatsApp Desktop is not reading BlackHole.
+### Controls (type a key, then Enter)
+| Key | Action |
+|-----|--------|
+| `p` | Play / pause music |
+| `m` | Mute / unmute your mic (music keeps going) |
+| `r` | Restart music |
+| `+` / `-` | Music louder / quieter |
+| `q` | Quit |
 
-1. Confirm Sound → Input = BlackHole and the meter moves while CallPatch plays
-2. **WhatsApp → Quit WhatsApp** (fully), open it again
-3. Start a **new** call (don’t rely on an old call window)
-4. If the call UI has a mic/device control, select BlackHole or System Setting
-5. Fallback: use **WhatsApp Web** in the browser → in the call, pick microphone = BlackHole 2ch
+Keep the Terminal window open during the call.
 
-## Notes
+### If WhatsApp is still silent
+1. Confirm **Sound → Input = BlackHole** and its meter moves while the mixer plays
+2. Fully **Quit WhatsApp** and open again
+3. Or use **WhatsApp Web** → call mic setting → **BlackHole 2ch**
 
-- Never set CallPatch’s microphone to BlackHole.
-- Keep laptop speakers off / use headphones.
-- Click **End session** when the call ends.
+## Browser UI (optional / experimental)
+
+```bash
+cd call-patch
+npm install
+npm run dev
+```
+
+Prefer the native mixer if the browser path does not reach the call.

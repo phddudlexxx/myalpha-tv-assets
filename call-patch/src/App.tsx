@@ -275,21 +275,9 @@ export default function App() {
       </header>
 
       <p className="mac-strip">
-        {blackHoleFound ? (
-          <>
-            <strong>Working Mac path:</strong> Audio MIDI Setup → Multi-Output Device (Headphones +
-            BlackHole). Sound → <em>Output</em> = that Multi-Output. Sound → <em>Input</em> =
-            BlackHole. In CallPatch leave <em>Mac Multi-Output mode</em> on, then Play into call.
-          </>
-        ) : (
-          <>
-            <strong>First step on Mac:</strong> install{' '}
-            <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
-              BlackHole 2ch
-            </a>
-            , then create a Multi-Output Device with your headphones + BlackHole.
-          </>
-        )}
+        <strong>Browser audio is unreliable for WhatsApp.</strong> Use the native mixer instead:{' '}
+        <code>cd call-patch/native && ./run.sh --file your-audio.mp4</code>. Sound → Output =
+        Multi-Output (Headphones + BlackHole), Sound → Input = BlackHole, then quit/reopen WhatsApp.
       </p>
 
       <main className="console">
