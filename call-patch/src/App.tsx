@@ -56,6 +56,7 @@ export default function App() {
   const [masterVol, setMasterVol] = useState(1)
   const [guideOpen, setGuideOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [state, setState] = useState<EngineState>(idleState)
   const [ready, setReady] = useState(false)
@@ -198,6 +199,7 @@ export default function App() {
 
   async function allowBlackHoleOutput() {
     setError(null)
+    setInfo(null)
     try {
       const device = await AudioEngine.pickOutputDevice()
       setOutId(device.deviceId)
@@ -210,9 +212,27 @@ export default function App() {
       }
       if (!looksLikeBlackHole(device.label) && !looksLikeVirtualCable(device.label)) {
         setError(`Picked “${device.label}”. Choose BlackHole 2ch in that dialog so WhatsApp can hear the mix.`)
+      } else {
+        setInfo(`Output locked to ${device.label}. Start session, then run Test BlackHole.`)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not authorize call output')
+    }
+  }
+
+  async function testBlackHole() {
+    setError(null)
+    setInfo(null)
+    setBusy(true)
+    try {
+      const result = await engineRef.current?.testBlackHolePath()
+      if (!result) return
+      if (result.ok) setInfo(result.detail)
+      else setError(result.detail)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'BlackHole test failed')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -341,6 +361,14 @@ export default function App() {
             <button type="button" className="btn btn--secondary btn--small" onClick={() => void allowBlackHoleOutput()}>
               Allow BlackHole output
             </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--small"
+              disabled={!state.running || busy}
+              onClick={() => void testBlackHole()}
+            >
+              Test BlackHole
+            </button>
             <button type="button" className="btn btn--ghost btn--small" onClick={() => void refreshDevices()}>
               Refresh devices
             </button>
@@ -468,6 +496,12 @@ export default function App() {
               {state.musicPlaying ? ' · music playing to call' : ''}
             </p>
           )}
+          {state.running && state.micMuted && (
+            <p className="warn">
+              Mic is muted in CallPatch (MIC meter can still move when you talk). Click the mute
+              button again to unmute before expecting your voice on the call.
+            </p>
+          )}
           {state.running && !state.micMuted && state.micLevel < 0.04 && (
             <p className="warn">
               Mic looks silent. Check: System Settings → Privacy &amp; Security → Microphone (browser
@@ -476,6 +510,7 @@ export default function App() {
               Start session again.
             </p>
           )}
+          {info && <p className="status status--live">{info}</p>}
           {error && <p className="status status--error">{error}</p>}
         </section>
       </main>

@@ -182,8 +182,10 @@ export class AudioEngine {
     }
 
     this.micSource = ctx.createMediaStreamSource(this.micStream)
+    // Meter before mute so talking still moves MIC while muted.
+    this.micAnalyser = ctx.createAnalyser()
     this.micGain = ctx.createGain()
-    this.micGain.gain.value = this.state.micMuted ? 0 : 1
+    this.micGain.gain.value = this.state.micMuted ? 0 : 2.2
 
     this.musicGain = ctx.createGain()
     this.musicGain.gain.value = 0.85
@@ -192,17 +194,21 @@ export class AudioEngine {
     this.monitorGain = ctx.createGain()
     this.monitorGain.gain.value = opts.monitor ? 0.35 : 0
 
-    this.micAnalyser = ctx.createAnalyser()
     this.musicAnalyser = ctx.createAnalyser()
     this.outAnalyser = ctx.createAnalyser()
     for (const a of [this.micAnalyser, this.musicAnalyser, this.outAnalyser]) {
-      a.fftSize = 256
-      a.smoothingTimeConstant = 0.7
+      a.fftSize = 1024
+      a.smoothingTimeConstant = 0.5
     }
 
     this.callDest = ctx.createMediaStreamDestination()
     this.callAudio = new Audio()
     this.callAudio.autoplay = true
+    this.callAudio.muted = false
+    this.callAudio.volume = 1
+    this.callAudio.setAttribute('playsinline', 'true')
+    this.callAudio.style.display = 'none'
+    document.body.appendChild(this.callAudio)
     this.callAudio.srcObject = this.callDest.stream
 
     // Must succeed before play(): otherwise mix spills to laptop speakers and causes feedback.
@@ -223,12 +229,12 @@ export class AudioEngine {
       /* autoplay may need a gesture; start is already a gesture */
     }
 
-    // Graph: mic -> micGain -> micAnalyser -> master
+    // Graph: mic -> micAnalyser (meter) -> micGain (mute/boost) -> master
     //        music -> musicGain -> musicAnalyser -> master
     //        master -> outAnalyser -> callDest (+ optional monitor to speakers)
-    this.micSource.connect(this.micGain)
-    this.micGain.connect(this.micAnalyser)
-    this.micAnalyser.connect(this.masterGain)
+    this.micSource.connect(this.micAnalyser)
+    this.micAnalyser.connect(this.micGain)
+    this.micGain.connect(this.masterGain)
 
     this.musicGain.connect(this.musicAnalyser)
     this.musicAnalyser.connect(this.masterGain)
@@ -339,10 +345,96 @@ export class AudioEngine {
   }
 
   setMicMuted(muted: boolean): void {
+    // Unmuted boost helps quiet MacBook mics reach WhatsApp via BlackHole.
     if (this.micGain && this.ctx) {
-      this.micGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02)
+      this.micGain.gain.setTargetAtTime(muted ? 0 : 2.2, this.ctx.currentTime, 0.02)
     }
     this.emit({ micMuted: muted })
+  }
+
+  /**
+   * Plays a short tone into the call mix and listens on BlackHole input.
+   * Proves whether Safari/Chrome is actually reaching BlackHole (WhatsApp's path).
+   */
+  async testBlackHolePath(): Promise<{ ok: boolean; level: number; detail: string }> {
+    if (!this.ctx || !this.musicGain || !this.state.running) {
+      throw new Error('Start a session first, then run the BlackHole test.')
+    }
+    if (this.ctx.state === 'suspended') await this.ctx.resume()
+
+    const inputs = await AudioEngine.listInputs()
+    const blackHoleIn = inputs.find((d) => {
+      const l = d.label.toLowerCase()
+      return l.includes('blackhole') || l.includes('black hole')
+    })
+    if (!blackHoleIn) {
+      return {
+        ok: false,
+        level: 0,
+        detail: 'BlackHole not found as an input device. Reinstall BlackHole 2ch.',
+      }
+    }
+
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.frequency.value = 880
+    gain.gain.value = 0.35
+    osc.connect(gain)
+    gain.connect(this.musicGain)
+    osc.start()
+
+    let probe: MediaStream | null = null
+    try {
+      probe = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: { exact: blackHoleIn.deviceId },
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        video: false,
+      })
+      const probeCtx = new AudioContext()
+      await probeCtx.resume()
+      const src = probeCtx.createMediaStreamSource(probe)
+      const analyser = probeCtx.createAnalyser()
+      analyser.fftSize = 1024
+      src.connect(analyser)
+      await new Promise((r) => setTimeout(r, 350))
+      const data = new Uint8Array(analyser.fftSize)
+      analyser.getByteTimeDomainData(data)
+      let sum = 0
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i]! - 128) / 128
+        sum += v * v
+      }
+      const level = Math.min(1, Math.sqrt(sum / data.length) * 8)
+      src.disconnect()
+      await probeCtx.close()
+
+      if (level < 0.05) {
+        return {
+          ok: false,
+          level,
+          detail:
+            'Tone did not reach BlackHole. Click Allow BlackHole output, choose BlackHole 2ch, End session, Start session, test again.',
+        }
+      }
+      return {
+        ok: true,
+        level,
+        detail: `BlackHole is receiving CallPatch audio (${Math.round(level * 100)}%). WhatsApp can hear this path.`,
+      }
+    } finally {
+      try {
+        osc.stop()
+        osc.disconnect()
+        gain.disconnect()
+      } catch {
+        /* ignore */
+      }
+      probe?.getTracks().forEach((t) => t.stop())
+    }
   }
 
   setMusicVolume(value: number): void {
@@ -401,7 +493,10 @@ export class AudioEngine {
     cancelAnimationFrame(this.raf)
     this.musicEl?.pause()
     this.callAudio?.pause()
-    if (this.callAudio) this.callAudio.srcObject = null
+    if (this.callAudio) {
+      this.callAudio.srcObject = null
+      this.callAudio.remove()
+    }
 
     this.micStream?.getTracks().forEach((t) => t.stop())
     this.micStream = null
