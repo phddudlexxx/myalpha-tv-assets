@@ -2,7 +2,8 @@
 """
 CallPatch native Mac mixer — mic + music into BlackHole for WhatsApp.
 
-Core audio engine used by the GUI (mac_gui.py) and optional CLI.
+Uses separate input/output streams so Bluetooth headsets (often 16 kHz)
+keep working while BlackHole stays at 48 kHz.
 """
 
 from __future__ import annotations
@@ -56,6 +57,29 @@ def prefer_index(devices: list[tuple[int, str]], prefer: list[str], exclude: lis
     return devices[0][0] if devices else 0
 
 
+def looks_like_bluetooth(name: str) -> bool:
+    l = name.lower()
+    keys = (
+        "airpod",
+        "bluetooth",
+        "hands-free",
+        "handsfree",
+        "hfp",
+        "headset",
+        "wh-",
+        "wf-",
+        "buds",
+        "bose",
+        "sony",
+        "jabra",
+        "beats",
+        "galaxy",
+        "earmuffs",
+        "headphones",
+    )
+    return any(k in l for k in keys)
+
+
 def decode_file(path: Path) -> np.ndarray:
     """Decode any ffmpeg-readable file to float32 stereo at SAMPLE_RATE."""
     if not path.exists():
@@ -89,6 +113,30 @@ def decode_file(path: Path) -> np.ndarray:
     return audio.reshape(-1, CHANNELS).copy()
 
 
+def _to_stereo(block: np.ndarray) -> np.ndarray:
+    if block.ndim == 1:
+        block = block.reshape(-1, 1)
+    if block.shape[1] == 1:
+        return np.repeat(block, 2, axis=1)
+    if block.shape[1] > 2:
+        return block[:, :2]
+    return block
+
+
+def _resample(block: np.ndarray, src_rate: float, dst_rate: float) -> np.ndarray:
+    if block.size == 0 or abs(src_rate - dst_rate) < 1.0:
+        return block.astype(np.float32, copy=False)
+    n_in = block.shape[0]
+    n_out = max(1, int(round(n_in * dst_rate / src_rate)))
+    x_old = np.linspace(0.0, 1.0, n_in, endpoint=False)
+    x_new = np.linspace(0.0, 1.0, n_out, endpoint=False)
+    ch = block.shape[1]
+    out = np.empty((n_out, ch), dtype=np.float32)
+    for c in range(ch):
+        out[:, c] = np.interp(x_new, x_old, block[:, c]).astype(np.float32)
+    return out
+
+
 class Mixer:
     def __init__(self) -> None:
         self.mic_id = 0
@@ -99,20 +147,25 @@ class Mixer:
         self.music_pos = 0
         self.playing = False
         self.mic_muted = False
-        self.mic_gain = 2.5
+        self.mic_gain = 3.0
         self.music_gain = 0.85
         self.master_gain = 1.0
         self.monitor_gain = 1.0
         self.monitor_enabled = False
-        self._stream: sd.Stream | None = None
+        self.mic_level = 0.0
+        self._in: sd.InputStream | None = None
+        self._out: sd.OutputStream | None = None
         self._monitor: sd.OutputStream | None = None
-        self._mon_q: collections.deque[np.ndarray] = collections.deque(maxlen=24)
+        self._mic_rate = float(SAMPLE_RATE)
+        self._mon_rate = float(SAMPLE_RATE)
+        self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
+        self._mon_q: collections.deque[np.ndarray] = collections.deque(maxlen=48)
         self._lock = threading.Lock()
         self.on_music_ended = None  # optional callback
 
     @property
     def running(self) -> bool:
-        return self._stream is not None
+        return self._out is not None
 
     @property
     def duration_sec(self) -> float:
@@ -139,39 +192,49 @@ class Mixer:
             self.music_pos = 0
             self.playing = False
 
-    def _callback(self, indata, outdata, frames, time_info, status):  # noqa: ANN001
-        out_ch = outdata.shape[1]
-
-        if indata is None:
-            mic = np.zeros((frames, out_ch), np.float32)
-        else:
-            mic = indata.copy()
-            if mic.shape[1] == 1 and out_ch > 1:
-                mic = np.repeat(mic, out_ch, axis=1)
-            elif mic.shape[1] > out_ch:
-                mic = mic[:, :out_ch]
-            elif mic.shape[1] < out_ch:
-                pad = np.zeros((frames, out_ch - mic.shape[1]), np.float32)
-                mic = np.concatenate([mic, pad], axis=1)
-
+    def _mic_callback(self, indata, frames, time_info, status):  # noqa: ANN001
+        mic = _to_stereo(indata.copy())
+        mic = _resample(mic, self._mic_rate, SAMPLE_RATE)
         if self.mic_muted:
             mic *= 0.0
         else:
             mic *= self.mic_gain
+        level = float(np.sqrt(np.mean(np.square(mic)))) if mic.size else 0.0
+        self.mic_level = (0.75 * self.mic_level) + (0.25 * min(1.0, level * 5.0))
+        with self._lock:
+            self._mic_buf = np.concatenate([self._mic_buf, mic], axis=0)
+            # Avoid unbounded growth if output is stalled
+            max_keep = SAMPLE_RATE  # ~1s
+            if len(self._mic_buf) > max_keep:
+                self._mic_buf = self._mic_buf[-max_keep:]
 
-        music = np.zeros((frames, out_ch), np.float32)
+    def _take_mic(self, frames: int) -> np.ndarray:
+        with self._lock:
+            if len(self._mic_buf) >= frames:
+                chunk = self._mic_buf[:frames].copy()
+                self._mic_buf = self._mic_buf[frames:]
+                return chunk
+            chunk = np.zeros((frames, CHANNELS), dtype=np.float32)
+            n = len(self._mic_buf)
+            if n:
+                chunk[:n] = self._mic_buf
+                self._mic_buf = self._mic_buf[:0]
+            return chunk
+
+    def _music_chunk(self, frames: int, out_ch: int) -> np.ndarray:
+        music = np.zeros((frames, out_ch), dtype=np.float32)
         with self._lock:
             if self.playing and self.music is not None:
                 end = self.music_pos + frames
-                chunk = self.music[self.music_pos : end]
-                n = len(chunk)
+                piece = self.music[self.music_pos : end]
+                n = len(piece)
                 if n > 0:
-                    if chunk.shape[1] == out_ch:
-                        music[:n] = chunk
-                    elif chunk.shape[1] == 1:
-                        music[:n] = np.repeat(chunk, out_ch, axis=1)
+                    if piece.shape[1] == out_ch:
+                        music[:n] = piece
+                    elif piece.shape[1] == 1:
+                        music[:n] = np.repeat(piece, out_ch, axis=1)
                     else:
-                        music[:n, : min(out_ch, chunk.shape[1])] = chunk[:, :out_ch]
+                        music[:n, : min(out_ch, piece.shape[1])] = piece[:, :out_ch]
                 self.music_pos = end
                 if self.music_pos >= len(self.music):
                     self.playing = False
@@ -180,29 +243,75 @@ class Mixer:
                     if cb:
                         threading.Thread(target=cb, daemon=True).start()
                 music *= self.music_gain
+        return music
 
+    def _out_callback(self, outdata, frames, time_info, status):  # noqa: ANN001
+        out_ch = outdata.shape[1]
+        mic = self._take_mic(frames)
+        if mic.shape[1] != out_ch:
+            if mic.shape[1] == 1:
+                mic = np.repeat(mic, out_ch, axis=1)
+            else:
+                adjusted = np.zeros((frames, out_ch), dtype=np.float32)
+                adjusted[:, : min(out_ch, mic.shape[1])] = mic[:, :out_ch]
+                mic = adjusted
+        music = self._music_chunk(frames, out_ch)
         mix = (mic + music) * self.master_gain
         np.clip(mix, -1.0, 1.0, out=mix)
         outdata[:] = mix
         if self.monitor_enabled and self._monitor is not None:
-            # Same mix listeners get — host hears it on headphones.
             self._mon_q.append((mix * self.monitor_gain).astype(np.float32, copy=True))
 
     def _monitor_callback(self, outdata, frames, time_info, status):  # noqa: ANN001
         out_ch = outdata.shape[1]
         if self._mon_q:
-            chunk = self._mon_q.popleft()
-            n = min(frames, len(chunk))
-            if chunk.shape[1] == out_ch:
-                outdata[:n] = chunk[:n]
-            elif chunk.shape[1] == 1:
-                outdata[:n] = np.repeat(chunk[:n], out_ch, axis=1)
+            chunk48 = self._mon_q.popleft()
+            chunk = _resample(chunk48, SAMPLE_RATE, self._mon_rate)
+            if chunk.shape[1] != out_ch:
+                if chunk.shape[1] == 1:
+                    chunk = np.repeat(chunk, out_ch, axis=1)
+                else:
+                    adjusted = np.zeros((len(chunk), out_ch), dtype=np.float32)
+                    adjusted[:, : min(out_ch, chunk.shape[1])] = chunk[:, :out_ch]
+                    chunk = adjusted
+            # Fit to requested frames
+            if len(chunk) >= frames:
+                outdata[:] = chunk[:frames]
             else:
-                outdata[:n, : min(out_ch, chunk.shape[1])] = chunk[:n, :out_ch]
-            if n < frames:
-                outdata[n:] = 0
+                outdata[: len(chunk)] = chunk
+                outdata[len(chunk) :] = 0
         else:
             outdata.fill(0)
+
+    def _open_input(self, mic_id: int, in_ch: int) -> sd.InputStream:
+        info = sd.query_devices(mic_id)
+        candidates = []
+        default_rate = float(info.get("default_samplerate") or SAMPLE_RATE)
+        for rate in (SAMPLE_RATE, default_rate, 44100, 16000, 8000):
+            rate = int(rate)
+            if rate not in candidates:
+                candidates.append(rate)
+        last_err: Exception | None = None
+        for rate in candidates:
+            try:
+                stream = sd.InputStream(
+                    device=mic_id,
+                    samplerate=rate,
+                    channels=in_ch,
+                    dtype="float32",
+                    blocksize=BLOCK,
+                    callback=self._mic_callback,
+                )
+                stream.start()
+                self._mic_rate = float(rate)
+                return stream
+            except Exception as e:  # noqa: BLE001 — try next rate
+                last_err = e
+        raise RuntimeError(
+            f"Could not open microphone (tried rates {candidates}). "
+            f"Select your Bluetooth headset under Your microphone, then Start session again. "
+            f"Detail: {last_err}"
+        )
 
     def start(
         self,
@@ -217,59 +326,71 @@ class Mixer:
         self.monitor_id = monitor_id
         self.monitor_enabled = bool(monitor_enabled and monitor_id is not None)
         self._mon_q.clear()
+        self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
+        self.mic_level = 0.0
 
-        # MacBook mic is often mono (1 in); BlackHole is stereo (2 out).
-        # Request matching channel counts or PortAudio returns -9998.
         in_info = sd.query_devices(mic_id)
         out_info = sd.query_devices(out_id)
         in_ch = max(1, min(CHANNELS, int(in_info["max_input_channels"])))
         out_ch = max(1, min(CHANNELS, int(out_info["max_output_channels"])))
 
-        self._stream = sd.Stream(
-            device=(self.mic_id, self.out_id),
+        # Bluetooth mics are often quiet — bump gain a bit
+        mic_name = str(in_info.get("name") or "")
+        if looks_like_bluetooth(mic_name) and self.mic_gain < 3.5:
+            self.mic_gain = 4.0
+
+        self._in = self._open_input(mic_id, in_ch)
+        self._out = sd.OutputStream(
+            device=out_id,
             samplerate=SAMPLE_RATE,
-            channels=(in_ch, out_ch),
+            channels=out_ch,
             dtype="float32",
             blocksize=BLOCK,
-            callback=self._callback,
+            callback=self._out_callback,
         )
-        self._stream.start()
+        self._out.start()
 
         if self.monitor_enabled and monitor_id is not None:
             if monitor_id == out_id:
-                # Already hearing via Multi-Output / same device — no second stream.
                 self.monitor_enabled = False
                 return
             mon_info = sd.query_devices(monitor_id)
             mon_ch = max(1, min(CHANNELS, int(mon_info["max_output_channels"])))
-            self._monitor = sd.OutputStream(
-                device=monitor_id,
-                samplerate=SAMPLE_RATE,
-                channels=mon_ch,
-                dtype="float32",
-                blocksize=BLOCK,
-                callback=self._monitor_callback,
-            )
-            self._monitor.start()
+            mon_rate = int(mon_info.get("default_samplerate") or SAMPLE_RATE)
+            # Prefer 48k when possible; fall back to device default (BT often 16k/44.1k)
+            for rate in (SAMPLE_RATE, mon_rate, 44100, 16000):
+                try:
+                    self._monitor = sd.OutputStream(
+                        device=monitor_id,
+                        samplerate=rate,
+                        channels=mon_ch,
+                        dtype="float32",
+                        blocksize=BLOCK,
+                        callback=self._monitor_callback,
+                    )
+                    self._monitor.start()
+                    self._mon_rate = float(rate)
+                    break
+                except Exception:
+                    self._monitor = None
+            if self._monitor is None:
+                self.monitor_enabled = False
 
     def stop(self) -> None:
-        if self._monitor is not None:
-            try:
-                self._monitor.stop()
-                self._monitor.close()
-            except Exception:
-                pass
-            self._monitor = None
+        for attr in ("_monitor", "_out", "_in"):
+            stream = getattr(self, attr)
+            if stream is not None:
+                try:
+                    stream.stop()
+                    stream.close()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         self._mon_q.clear()
-        if self._stream is not None:
-            try:
-                self._stream.stop()
-                self._stream.close()
-            except Exception:
-                pass
-            self._stream = None
+        self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
         self.playing = False
         self.monitor_enabled = False
+        self.mic_level = 0.0
 
     def set_monitor_enabled(self, enabled: bool) -> None:
         """Toggle host headphone monitor while session is running."""
@@ -279,11 +400,12 @@ class Mixer:
             return
         if enabled == self.monitor_enabled and (not enabled or self._monitor is not None):
             return
-        # Restart with same devices so monitor stream is created/torn down cleanly.
         mic_id, out_id, mon_id = self.mic_id, self.out_id, self.monitor_id
         was_playing = self.playing
         pos = self.music_pos
+        gain = self.mic_gain
         self.start(mic_id, out_id, monitor_id=mon_id, monitor_enabled=enabled)
+        self.mic_gain = gain
         with self._lock:
             self.music_pos = pos
         self.playing = was_playing
