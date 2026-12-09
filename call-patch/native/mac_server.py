@@ -50,8 +50,6 @@ def status_payload() -> dict:
         "duration": mixer.duration_sec,
         "status_text": text,
         "music_gain": mixer.music_gain,
-        "mic_gain": mixer.mic_gain,
-        "mic_level": mixer.mic_level,
         "monitor_enabled": mixer.monitor_enabled,
         "monitor_id": mixer.monitor_id,
     }
@@ -175,12 +173,6 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/music-gain":
                 body = self._read_json()
                 mixer.music_gain = float(body.get("value", 0.85))
-                self._json(200, status_payload())
-                return
-
-            if path == "/api/mic-gain":
-                body = self._read_json()
-                mixer.mic_gain = float(body.get("value", 3.0))
                 self._json(200, status_payload())
                 return
 

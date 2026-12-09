@@ -34,17 +34,14 @@
           <select id="monitor"></select>
         </label>
         <p class="tip">
-          Bluetooth: choose your <strong>earphones / AirPods</strong> as the microphone (not
-          MacBook Mic). Call output = <strong>BlackHole 2ch</strong>. Connect the headset before
-          Start session, then use Refresh devices if it was off.
+          Prefer <strong>BlackHole 2ch</strong> as call output. Turn on “Hear what they hear” so the
+          same mix plays in your headphones. Wear headphones to avoid feedback. Sound → Input must
+          stay BlackHole for WhatsApp.
         </p>
         <div class="row">
-          <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
           <button id="sessionBtn" class="btn primary" type="button">Start session</button>
           <button id="monitorBtn" class="btn" type="button" disabled>Hear what they hear</button>
         </div>
-        <p class="meter-label">Mic level</p>
-        <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>
       </section>
 
       <section class="panel">
@@ -67,10 +64,6 @@
         </div>
 
         <label>
-          Mic level (yours)
-          <input id="micVol" type="range" min="0.5" max="8" step="0.1" value="4" />
-        </label>
-        <label>
           Music level
           <input id="musicVol" type="range" min="0" max="2" step="0.05" value="0.85" />
         </label>
@@ -78,7 +71,7 @@
         <p id="status" class="status">Session off</p>
         <p class="tip">
           Working path: WhatsApp Web in <strong>Chrome</strong> + Original Sound (noise
-          suppression off) + WhatsApp mic = BlackHole during the call (More ⋯).
+          suppression off) + mic = BlackHole during the call (More ⋯).
         </p>
       </section>
     </main>

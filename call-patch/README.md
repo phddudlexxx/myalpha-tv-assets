@@ -22,16 +22,10 @@ If macOS blocks the first launch: right-click the icon → **Open**.
 
 **CallPatch + BlackHole + WhatsApp Web in Chrome + [Original Sound](https://chromewebstore.google.com/detail/original-sound/ffhniinhbjmjakiabdojmfehdhnbcmdh)**
 
-1. Sound → **Input** → BlackHole (this is for WhatsApp, not your headset)  
-2. Connect Bluetooth earphones **before** Start session  
-3. In CallPatch UI:  
-   - Your microphone = **your Bluetooth earphones / AirPods** (not MacBook Mic)  
-   - Call output = **BlackHole 2ch**  
-   - Listen on = same Bluetooth earphones  
-   - Use **Refresh devices** if the headset was connected late  
-   - Watch the **Mic level** bar while talking — raise **Mic level** if it’s flat  
-4. WhatsApp Web in Chrome + Original Sound (noise suppression off)  
-5. During the call: More (⋯) → Microphone → **BlackHole 2ch**  
+1. Sound → **Input** → BlackHole  
+2. In CallPatch UI: mic = MacBook mic · call output = BlackHole · listen on = headphones · **Hear what they hear** on  
+3. WhatsApp Web in Chrome + Original Sound (noise suppression off)  
+4. During the call: More (⋯) → Microphone → **BlackHole 2ch**  
 
 ## After an update from git
 
