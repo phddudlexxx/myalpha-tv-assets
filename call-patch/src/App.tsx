@@ -39,6 +39,8 @@ const idleState: EngineState = {
   outLevel: 0,
   position: 0,
   duration: 0,
+  micTrackLabel: null,
+  micTrackLive: false,
 }
 
 export default function App() {
@@ -457,8 +459,21 @@ export default function App() {
 
           {state.running && (
             <p className="status status--live">
-              Session live{state.micMuted ? ' · your mic is muted in CallPatch' : ' · mic open'}
+              Session live
+              {state.micMuted
+                ? ' · your mic is muted in CallPatch'
+                : state.micTrackLive
+                  ? ` · mic open (${state.micTrackLabel || 'microphone'})`
+                  : ' · mic track not live'}
               {state.musicPlaying ? ' · music playing to call' : ''}
+            </p>
+          )}
+          {state.running && !state.micMuted && state.micLevel < 0.04 && (
+            <p className="warn">
+              Mic looks silent. Check: System Settings → Privacy &amp; Security → Microphone (browser
+              allowed). Then Sound → Input → select MacBook Pro Microphone briefly, raise Input
+              volume, talk to confirm the meter moves, switch Input back to BlackHole, End session,
+              Start session again.
             </p>
           )}
           {error && <p className="status status--error">{error}</p>}

@@ -14,6 +14,8 @@ export type EngineState = {
   outLevel: number
   position: number
   duration: number
+  micTrackLabel: string | null
+  micTrackLive: boolean
 }
 
 type Listener = (state: EngineState) => void
@@ -54,6 +56,8 @@ export class AudioEngine {
     outLevel: 0,
     position: 0,
     duration: 0,
+    micTrackLabel: null,
+    micTrackLive: false,
   }
 
   subscribe(fn: Listener): () => void {
@@ -140,19 +144,43 @@ export class AudioEngine {
 
     const ctx = new AudioContext()
     this.ctx = ctx
+    if (ctx.state === 'suspended') {
+      await ctx.resume()
+    }
 
-    // Echo cancellation on: reduces speaker→mic howling if Monitor is on by mistake.
-    const micConstraints: MediaStreamConstraints = {
-      audio: {
+    // Prefer the chosen real mic. Fall back to ideal if exact fails on some Macs.
+    const tryMic = async (deviceId?: string, exact = true) => {
+      const audio: MediaTrackConstraints = {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
-        ...(opts.micDeviceId ? { deviceId: { exact: opts.micDeviceId } } : {}),
-      },
-      video: false,
+        channelCount: 1,
+      }
+      if (deviceId) {
+        audio.deviceId = exact ? { exact: deviceId } : { ideal: deviceId }
+      }
+      return navigator.mediaDevices.getUserMedia({ audio, video: false })
     }
 
-    this.micStream = await navigator.mediaDevices.getUserMedia(micConstraints)
+    try {
+      this.micStream = await tryMic(opts.micDeviceId, true)
+    } catch {
+      this.micStream = await tryMic(opts.micDeviceId, false)
+    }
+
+    const micTrack = this.micStream.getAudioTracks()[0]
+    if (micTrack) {
+      micTrack.enabled = true
+      try {
+        await micTrack.applyConstraints({
+          echoCancellation: true,
+          autoGainControl: true,
+        })
+      } catch {
+        /* some browsers reject late constraints */
+      }
+    }
+
     this.micSource = ctx.createMediaStreamSource(this.micStream)
     this.micGain = ctx.createGain()
     this.micGain.gain.value = this.state.micMuted ? 0 : 1
@@ -214,7 +242,12 @@ export class AudioEngine {
       this.attachMusicElement(this.musicEl)
     }
 
-    this.emit({ running: true })
+    const track = this.micStream.getAudioTracks()[0]
+    this.emit({
+      running: true,
+      micTrackLabel: track?.label || null,
+      micTrackLive: Boolean(track && track.readyState === 'live' && track.enabled),
+    })
     this.tick()
   }
 
@@ -345,14 +378,21 @@ export class AudioEngine {
       const v = (data[i]! - 128) / 128
       sum += v * v
     }
-    return Math.min(1, Math.sqrt(sum / data.length) * 4)
+    // Slightly more sensitive so quiet MacBook mics still move the meter.
+    return Math.min(1, Math.sqrt(sum / data.length) * 6)
   }
 
   private tick = () => {
+    if (this.ctx?.state === 'suspended') {
+      void this.ctx.resume()
+    }
+    const track = this.micStream?.getAudioTracks()[0]
     this.emit({
       micLevel: this.levelFrom(this.micAnalyser),
       musicLevel: this.levelFrom(this.musicAnalyser),
       outLevel: this.levelFrom(this.outAnalyser),
+      micTrackLabel: track?.label || this.state.micTrackLabel,
+      micTrackLive: Boolean(track && track.readyState === 'live' && track.enabled && !this.state.micMuted),
     })
     this.raf = requestAnimationFrame(this.tick)
   }
@@ -422,6 +462,8 @@ export class AudioEngine {
       micLevel: 0,
       musicLevel: 0,
       outLevel: 0,
+      micTrackLabel: null,
+      micTrackLive: false,
     })
   }
 
