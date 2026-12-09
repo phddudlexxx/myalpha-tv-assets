@@ -1,17 +1,68 @@
 #!/bin/bash
-# Double-click launcher: opens Terminal and starts CallPatch.
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-cd "$ROOT" || exit 1
+# CallPatch.app entry point — must stay running or the Dock icon flashes and quits.
+set -u
 
-# If already running, just reopen the UI.
-if curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1; then
-  open "http://127.0.0.1:8765/"
+LOG="${HOME}/Library/Logs/CallPatch-launch.log"
+mkdir -p "${HOME}/Library/Logs" 2>/dev/null || true
+{
+  echo "---- $(date) ----"
+  echo "argv0=$0"
+} >>"$LOG" 2>&1
+
+alert() {
+  /usr/bin/osascript -e "display dialog $(printf '%q' "$1") buttons {\"OK\"} default button 1 with title \"CallPatch\"" >/dev/null 2>&1 || true
+}
+
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$ROOT" || {
+  alert "Could not find the CallPatch folder. Keep CallPatch.app inside call-patch/native/."
+  exit 1
+}
+
+echo "ROOT=$ROOT" >>"$LOG"
+
+if [[ ! -f "$ROOT/run.sh" ]]; then
+  alert "run.sh not found in:
+$ROOT
+
+Keep CallPatch.app inside call-patch/native/ (do not move only the .app)."
+  exit 1
+fi
+
+chmod +x "$ROOT/run.sh" "$ROOT/Start CallPatch.command" "$0" 2>/dev/null || true
+
+# Clear quarantine so macOS does not silently block unsigned launchers.
+/usr/bin/xattr -dr com.apple.quarantine "$ROOT/CallPatch.app" "$ROOT/Start CallPatch.command" 2>>"$LOG" || true
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export TK_SILENCE_DEPRECATION=1
+
+already_up() {
+  /usr/bin/curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1
+}
+
+if already_up; then
+  /usr/bin/open "http://127.0.0.1:8765/"
+  # Stay alive while the server runs so Dock does not flash.
+  while already_up; do sleep 2; done
   exit 0
 fi
 
-osascript <<APPLESCRIPT
-tell application "Terminal"
-  activate
-  do script "cd $(printf %q "$ROOT") && ./run.sh"
-end tell
-APPLESCRIPT
+/usr/bin/osascript -e 'display notification "Starting CallPatch…" with title "CallPatch"' >/dev/null 2>&1 || true
+
+# Run the real server in this process so the Dock icon stays until you quit CallPatch.
+# Log everything for troubleshooting.
+set +e
+./run.sh >>"$LOG" 2>&1
+status=$?
+set -e
+
+if [[ "$status" -ne 0 ]]; then
+  alert "CallPatch failed to start (exit $status).
+
+Open Terminal and run:
+cd ~/myalpha-tv-assets/call-patch/native && ./run.sh
+
+Log: ~/Library/Logs/CallPatch-launch.log"
+fi
+exit "$status"

@@ -8,12 +8,22 @@ After `git pull`:
 
 1. Open Finder → `myalpha-tv-assets/call-patch/native/`
 2. Double-click **`CallPatch.app`** (green **CP** icon)  
-   (or **`Start CallPatch.command`** if macOS blocks the app the first time)
-3. Terminal opens and runs CallPatch → browser UI at **http://127.0.0.1:8765**
+   Keep it **inside** `call-patch/native/` (don’t move only the .app elsewhere).  
+   Or use **`Start CallPatch.command`** if you want to see Terminal output.
+3. Browser UI opens at **http://127.0.0.1:8765** — Dock icon stays until you quit CallPatch
 
-Drag `CallPatch.app` to your Dock or Desktop for next time. If it’s already running, the launcher just reopens the UI. If the icon still looks generic after pull, move the app out of the folder and back, or log out/in once so Finder refreshes.
+First open: right-click → **Open** if macOS warns about an unidentified developer.
 
-First run may ask macOS to allow Terminal / the app — click Open.
+If the Dock icon only flashes: pull the latest fix, then in Terminal:
+
+```bash
+cd ~/myalpha-tv-assets/call-patch/native
+xattr -dr com.apple.quarantine CallPatch.app
+chmod +x CallPatch.app/Contents/MacOS/CallPatch run.sh
+open CallPatch.app
+```
+
+Startup errors land in `~/Library/Logs/CallPatch-launch.log`.
 
 ## Confirmed working call path
 
