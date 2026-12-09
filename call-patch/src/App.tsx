@@ -207,9 +207,9 @@ export default function App() {
       <p className="mac-strip">
         {blackHoleFound ? (
           <>
-            <strong>Mac path:</strong> Call output → <code>BlackHole 2ch</code>. In WhatsApp Desktop
-            set Microphone to <code>BlackHole 2ch</code>, speakers to your headphones. Mute only in
-            CallPatch while music plays.
+            <strong>Mac path:</strong> CallPatch output → <code>BlackHole 2ch</code>. WhatsApp has
+            no mic picker — set <code>System Settings → Sound → Input → BlackHole 2ch</code>, then
+            quit &amp; reopen WhatsApp. Mute only in CallPatch while music plays.
           </>
         ) : (
           <>
@@ -217,8 +217,8 @@ export default function App() {
             <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
               BlackHole 2ch
             </a>
-            , then reopen CallPatch in your browser and Refresh devices. WhatsApp Desktop must use
-            BlackHole as its microphone.
+            , then reopen CallPatch and Refresh devices. WhatsApp uses Mac Sound → Input, not an
+            in-app mic menu.
           </>
         )}
       </p>
@@ -227,8 +227,8 @@ export default function App() {
         <section className="panel devices">
           <h2>Route audio</h2>
           <p className="panel__hint">
-            Mic comes in here. Mixed sound goes out to BlackHole. WhatsApp Desktop must use
-            BlackHole as its microphone.
+            Mic comes in here. Mixed sound goes out to BlackHole. WhatsApp Desktop follows Mac Sound
+            → Input (set that to BlackHole).
           </p>
 
           <label className="field">
@@ -262,8 +262,8 @@ export default function App() {
 
           {blackHoleSelected ? (
             <p className="ok">
-              Output is BlackHole. Set WhatsApp Desktop → Settings → Microphone to the same
-              BlackHole device, and keep WhatsApp unmuted while music plays.
+              Output is BlackHole. Set System Settings → Sound → Input → BlackHole 2ch, quit and
+              reopen WhatsApp, and keep the call unmuted while music plays.
             </p>
           ) : outputs.length > 0 ? (
             <p className="warn">

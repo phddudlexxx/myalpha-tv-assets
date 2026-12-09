@@ -20,9 +20,9 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
 
         <div className="modal__body">
           <p className="lead">
-            WhatsApp Desktop on Mac cannot play a file into the call by itself. CallPatch mixes your
-            mic and music, then sends that mix into <strong>BlackHole</strong>. WhatsApp listens to
-            BlackHole as its microphone.
+            WhatsApp Desktop on Mac has <strong>no microphone device picker</strong>. It uses
+            whatever is selected in Mac <strong>System Settings → Sound → Input</strong>. Set that
+            to BlackHole, then quit and reopen WhatsApp.
           </p>
 
           {blackHoleFound ? (
@@ -52,57 +52,48 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
               </ul>
             </li>
             <li>
-              <strong>In CallPatch (any browser on your Mac)</strong>
+              <strong>Point WhatsApp at BlackHole (Mac Sound settings)</strong>
+              <ul>
+                <li>System Settings → Sound → Input → <em>BlackHole 2ch</em></li>
+                <li>Input volume near max</li>
+                <li>
+                  Quit WhatsApp completely (WhatsApp → Quit) and open it again so it picks up the
+                  new input
+                </li>
+                <li>Speaker / output stays on your headphones — not BlackHole</li>
+              </ul>
+            </li>
+            <li>
+              <strong>In CallPatch</strong>
               <ul>
                 <li>Your microphone = built-in or headset mic</li>
                 <li>Call output = <em>BlackHole 2ch</em></li>
-                <li>Turn Monitor on and wear headphones so the room mic does not pick up the music</li>
+                <li>Start session, then Play into call (or use VLC — see below)</li>
+                <li>While audio plays, the Sound → Input meter on BlackHole should move</li>
               </ul>
             </li>
             <li>
-              <strong>In WhatsApp Desktop</strong>
+              <strong>Play from VLC</strong>
               <ul>
-                <li>WhatsApp → Settings → Audio (or Voice &amp; video)</li>
-                <li>Microphone = <em>BlackHole 2ch</em></li>
-                <li>Speaker = your headphones / Mac speakers (not BlackHole)</li>
+                <li>Keep CallPatch session running (mic → BlackHole)</li>
+                <li>VLC → Audio → Audio Device → BlackHole 2ch</li>
+                <li>Stop and play again after selecting BlackHole</li>
                 <li>
-                  Leave WhatsApp’s mute <em>off</em> while music plays. Mute yourself with CallPatch’s
-                  “Mute my mic” so the track still goes through.
-                </li>
-              </ul>
-            </li>
-            <li>
-              <strong>Meeting flow (file in CallPatch)</strong>
-              <ul>
-                <li>Join the WhatsApp call on Desktop</li>
-                <li>Start session → load audio → Play into call</li>
-                <li>Mute mic in CallPatch when only the track should be heard</li>
-                <li>Unmute in CallPatch when you need to speak</li>
-              </ul>
-            </li>
-            <li>
-              <strong>Or play from VLC / another app</strong>
-              <ul>
-                <li>In CallPatch: Start session with output = BlackHole (no need to load a file)</li>
-                <li>
-                  In VLC: Audio → Audio Device → <em>BlackHole 2ch</em> (so VLC feeds the call)
+                  Check System Settings → Sound → Input (BlackHole selected): the level meter must
+                  bounce. If it stays flat, VLC is not reaching BlackHole yet
                 </li>
                 <li>
-                  To hear VLC yourself: open <em>Audio MIDI Setup</em> → create a Multi-Output Device
-                  with your headphones <em>and</em> BlackHole, then set VLC (or Mac sound output) to
-                  that Multi-Output
-                </li>
-                <li>
-                  Mute with CallPatch’s mic mute when you want only VLC heard; keep WhatsApp unmuted
+                  To hear VLC yourself: Audio MIDI Setup → Multi-Output Device (headphones +
+                  BlackHole), then set VLC to that Multi-Output
                 </li>
               </ul>
             </li>
           </ol>
 
           <aside className="callout">
-            CallPatch runs in whatever browser you already use. Safari 18.4+ can select BlackHole as
-            output; older Safari may not. WhatsApp Desktop does not need that browser — only
-            CallPatch does.
+            Easiest test: ignore VLC first. In CallPatch click Play into call while Sound Input is
+            BlackHole and WhatsApp was restarted. If the BlackHole input meter moves, the call path
+            works — then add VLC.
           </aside>
         </div>
 
