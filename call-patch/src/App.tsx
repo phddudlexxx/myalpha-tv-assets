@@ -530,10 +530,10 @@ export default function App() {
           )}
           {state.running && state.musicPlaying && (
             <p className="ok">
-              If Sound → Input (BlackHole) is moving but WhatsApp is still silent: fully quit WhatsApp
-              (WhatsApp → Quit), reopen it, start a new call, and in the call window open mic/device
-              settings if shown. WhatsApp Desktop often ignores BlackHole until relaunched. WhatsApp
-              Web can also pick BlackHole as the mic in the call.
+              If Sound → Input (BlackHole) moves but WhatsApp is silent: prove with QuickTime → New
+              Audio Recording → BlackHole. On Web, set mic during the call via More (⋯). WhatsApp
+              noise cancellation often strips music — Chrome “Original Sound” extension, or Zoom
+              with Original Sound for musicians.
             </p>
           )}
           {info && <p className="status status--live">{info}</p>}

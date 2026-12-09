@@ -28,16 +28,47 @@ In CallPatch:
 - Call output = Multi-Output (or BlackHole)
 - Start session → Choose file → Play into call
 
-## If WhatsApp Desktop stays on MacBook mic
+While playing, **Sound → Input (BlackHole) meter must move**. If it does, CallPatch is working.
 
-WhatsApp Desktop on Mac often **refuses virtual mics** (BlackHole) and keeps the system mic even after reboot. CallPatch cannot override that.
+## If WhatsApp stays silent (Desktop or Web)
 
-**Use WhatsApp Web for the meeting call:**
+CallPatch cannot force WhatsApp to use BlackHole or to pass music. Two separate failures:
 
-1. Keep CallPatch running (`./run.sh`) with Sound → Input = BlackHole
-2. Open [web.whatsapp.com](https://web.whatsapp.com) in Chrome/Safari and link your phone
-3. Start/join the **voice call from WhatsApp Web** (not the Desktop app)
-4. In the call window, open mic/camera settings and set microphone to **BlackHole 2ch**
-5. Play into call in CallPatch — listeners should hear it
+### 1) Prove the pipe with QuickTime
 
-Optional Mac workaround some people use: Audio MIDI Setup → Create **Aggregate Device** containing only BlackHole 2ch → set Sound → Input to that Aggregate → quit/reopen WhatsApp Desktop. Web is more reliable.
+1. Play into call in CallPatch  
+2. QuickTime Player → File → New Audio Recording  
+3. Next to the red button, choose **BlackHole 2ch** → record a few seconds → play back  
+
+- Hear the track in QuickTime → CallPatch/BlackHole are fine; WhatsApp is the problem.  
+- Silence in QuickTime → fix routing (Multi-Output / Call output / sample rate 48 kHz) first.
+
+### 2) Lock the mic on WhatsApp Web
+
+WhatsApp Desktop on Mac often refuses virtual mics. On Web:
+
+1. Join the call from [web.whatsapp.com](https://web.whatsapp.com) (not the Desktop app)  
+2. During the call: **More (⋯)** → Microphone → **BlackHole 2ch**  
+3. Also lock the site: browser site settings for `web.whatsapp.com` → Microphone → BlackHole  
+
+### 3) WhatsApp noise cancellation strips music
+
+Even with BlackHole selected, WhatsApp’s call processing often removes music (BlackHole’s author has pointed at this). WhatsApp has **no music / original-sound mode**.
+
+**Try on Chrome (WhatsApp Web only):**
+
+1. Install the [Original Sound](https://chromewebstore.google.com/detail/original-sound/ffhniinhbjmjakiabdojmfehdhnbcmdh) extension  
+2. Open it on the WhatsApp Web tab → turn **off** echo cancellation and noise suppression  
+3. Change mic or hang up and rejoin so settings apply  
+4. Confirm mic is still **BlackHole 2ch**, then play in CallPatch  
+
+Safari cannot do this WebRTC override the same way.
+
+### Practical fallback when WhatsApp still kills music
+
+Use **Zoom** (or Meet/Discord) for cells that need shared audio:
+
+- Mic = BlackHole (or Aggregate of mic + BlackHole)  
+- Enable **Original sound for musicians** / turn off noise suppression  
+
+Optional Desktop workaround: Audio MIDI Setup → **Aggregate Device** with only BlackHole → Sound → Input = that Aggregate → quit/reopen WhatsApp. This helps device selection; it does **not** disable WhatsApp noise cancellation.
