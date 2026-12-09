@@ -16,32 +16,53 @@
     <main class="app">
       <header>
         <p class="brand">CallPatch</p>
-        <p class="tag">Native Mac audio into WhatsApp — mic mute keeps music on the call.</p>
+        <p class="tag">Play into WhatsApp · hear the mix · mute yourself · talk over the track.</p>
       </header>
 
+      <section class="panel checklist">
+        <h2>Chrome call checklist</h2>
+        <ol>
+          <li>Open <strong>WhatsApp Web in Chrome</strong> (not Desktop, not Safari)</li>
+          <li>
+            Install/open
+            <a
+              href="https://chromewebstore.google.com/detail/original-sound/ffhniinhbjmjakiabdojmfehdhnbcmdh"
+              target="_blank"
+              rel="noreferrer"
+              >Original Sound</a
+            >
+            → noise suppression + echo cancellation <strong>off</strong>
+          </li>
+          <li>Mac Sound → Input = <strong>BlackHole 2ch</strong></li>
+          <li>In the WhatsApp call: More (⋯) → Microphone → <strong>BlackHole 2ch</strong></li>
+        </ol>
+      </section>
+
       <section class="panel">
-        <h2>1. Route audio</h2>
+        <h2>1. Devices</h2>
         <label>
-          Your microphone
+          Your microphone (what you speak on)
           <select id="mic"></select>
         </label>
         <label>
-          Call output (what WhatsApp hears)
+          Call output (what WhatsApp hears — keep BlackHole)
           <select id="out"></select>
         </label>
         <label>
-          Listen on (your headphones)
+          Listen on (earphones / speakers — what you hear)
           <select id="monitor"></select>
         </label>
         <p class="tip">
-          Prefer <strong>BlackHole 2ch</strong> as call output. Turn on “Hear what they hear” so the
-          same mix plays in your headphones. Wear headphones to avoid feedback. Sound → Input must
-          stay BlackHole for WhatsApp.
+          Use MacBook Mic <em>or</em> Bluetooth earphones as your mic. Listen on should be your
+          earphones so you hear the same mix as the call. Connect earphones first, then Refresh.
         </p>
         <div class="row">
+          <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
           <button id="sessionBtn" class="btn primary" type="button">Start session</button>
           <button id="monitorBtn" class="btn" type="button" disabled>Hear what they hear</button>
         </div>
+        <p class="meter-label">Your mic level</p>
+        <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>
       </section>
 
       <section class="panel">
@@ -64,14 +85,18 @@
         </div>
 
         <label>
-          Music level
+          Mic loudness
+          <input id="micVol" type="range" min="0.5" max="8" step="0.1" value="2.5" />
+        </label>
+        <label>
+          Music loudness
           <input id="musicVol" type="range" min="0" max="2" step="0.05" value="0.85" />
         </label>
 
         <p id="status" class="status">Session off</p>
         <p class="tip">
-          Working path: WhatsApp Web in <strong>Chrome</strong> + Original Sound (noise
-          suppression off) + mic = BlackHole during the call (More ⋯).
+          Mute in CallPatch (not WhatsApp) when you want silence from yourself while music keeps
+          playing. Unmute to talk over the content.
         </p>
       </section>
     </main>

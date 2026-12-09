@@ -36,11 +36,13 @@ def status_payload() -> dict:
     elif playing and muted:
         text = "Playing into call · mic muted"
     elif playing:
-        text = "Playing into call · mic open"
+        text = "Playing into call · mic open (talk over content)"
     elif muted:
         text = "Session live · mic muted"
     else:
         text = "Session live · mic open"
+    if running and mixer.monitor_warning:
+        text = f"{text} · {mixer.monitor_warning}"
     return {
         "running": running,
         "playing": playing,
@@ -50,8 +52,12 @@ def status_payload() -> dict:
         "duration": mixer.duration_sec,
         "status_text": text,
         "music_gain": mixer.music_gain,
+        "mic_gain": mixer.mic_gain,
+        "mic_level": mixer.mic_level,
         "monitor_enabled": mixer.monitor_enabled,
         "monitor_id": mixer.monitor_id,
+        "monitor_warning": mixer.monitor_warning or None,
+        "mode": mixer.mode,
     }
 
 
@@ -122,11 +128,16 @@ class Handler(BaseHTTPRequestHandler):
                 monitor_id = body.get("monitor_id")
                 monitor_id_i = int(monitor_id) if monitor_id is not None and monitor_id != "" else None
                 monitor_enabled = bool(body.get("monitor_enabled", True))
-                # Reject BlackHole as mic by name if possible
                 for i, name in input_devices():
                     if i == mic_id and "blackhole" in name.lower():
-                        raise RuntimeError("Microphone cannot be BlackHole. Choose MacBook Pro Microphone.")
+                        raise RuntimeError(
+                            "Microphone cannot be BlackHole. Choose MacBook Mic or your earphones."
+                        )
                 with _lock:
+                    if "mic_gain" in body:
+                        mixer.mic_gain = float(body["mic_gain"])
+                    if "music_gain" in body:
+                        mixer.music_gain = float(body["music_gain"])
                     mixer.start(
                         mic_id,
                         out_id,
@@ -173,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/music-gain":
                 body = self._read_json()
                 mixer.music_gain = float(body.get("value", 0.85))
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/mic-gain":
+                body = self._read_json()
+                mixer.mic_gain = float(body.get("value", 2.5))
                 self._json(200, status_payload())
                 return
 

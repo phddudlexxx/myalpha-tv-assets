@@ -1,43 +1,42 @@
 # CallPatch
 
-Play music/messages into a WhatsApp cell meeting on Mac. Mute your mic while the track still reaches listeners. Hear the same mix in your headphones.
+Play media into a WhatsApp cell call on Mac. Hear the same mix in your earphones. Mute/unmute your mic and talk over the track.
 
-## Install once (Mac icon that just works)
-
-After `git pull`, double-click **one** file:
-
-**`call-patch/native/Install CallPatch.command`**
-
-That puts **CallPatch** in your Applications folder with the green **CP** icon, starts it, and opens Finder so you can **drag it to the Dock once**.
-
-After that:
-
-1. Click the **CP** Dock icon  
-2. Browser UI opens — audio runs in the background (no Terminal, no Cursor)  
-3. Quit CallPatch from the Dock when the meeting ends  
-
-If macOS blocks the first launch: right-click the icon → **Open**.
-
-## Confirmed working call path
-
-**CallPatch + BlackHole + WhatsApp Web in Chrome + [Original Sound](https://chromewebstore.google.com/detail/original-sound/ffhniinhbjmjakiabdojmfehdhnbcmdh)**
-
-1. Sound → **Input** → BlackHole  
-2. In CallPatch UI: mic = MacBook mic · call output = BlackHole · listen on = headphones · **Hear what they hear** on  
-3. WhatsApp Web in Chrome + Original Sound (noise suppression off)  
-4. During the call: More (⋯) → Microphone → **BlackHole 2ch**  
-
-## After an update from git
+## Install once
 
 ```bash
 cd ~/myalpha-tv-assets
 git pull origin cursor/cell-call-audio-patch-35a6
+open "call-patch/native/Install CallPatch.command"
 ```
 
-Then double-click **`Install CallPatch.command`** again (refreshes the Applications icon).
+Drag the green **CP** icon to the Dock. After that, just click the Dock icon.
 
-## If it will not start
+## Chrome path (the one that works)
+
+1. **WhatsApp Web in Chrome** — not Desktop, not Safari  
+2. Chrome extension **[Original Sound](https://chromewebstore.google.com/detail/original-sound/ffhniinhbjmjakiabdojmfehdhnbcmdh)** → turn **off** noise suppression and echo cancellation (rejoin call after changing)  
+3. Mac **Sound → Input = BlackHole 2ch**  
+4. In CallPatch:
+   - **Your microphone** = MacBook Mic *or* Bluetooth earphones  
+   - **Call output** = **BlackHole 2ch**  
+   - **Listen on** = your earphones (or speakers)  
+   - Start session → **Hear what they hear** on  
+   - Watch **Your mic level** while talking; raise **Mic loudness** if needed  
+5. WhatsApp call → More (⋯) → Microphone → **BlackHole 2ch**  
+6. Play into call · Mute my mic keeps music on · unmute to talk over content  
+
+## After updates
+
+```bash
+cd ~/myalpha-tv-assets
+git pull origin cursor/cell-call-audio-patch-35a6
+open "call-patch/native/Install CallPatch.command"
+```
+
+## Troubleshooting
 
 - Log: `~/Library/Logs/CallPatch.log`  
-- Fallback with visible errors: `Start CallPatch.command`  
-- Need once on the Mac: `brew install ffmpeg` (and Python 3)
+- Visible errors: `Start CallPatch.command`  
+- Need: `brew install ffmpeg` and Python 3  
+- Connect Bluetooth **before** Start session, then **Refresh devices**  
