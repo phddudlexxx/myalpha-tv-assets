@@ -26,14 +26,22 @@
           <select id="mic"></select>
         </label>
         <label>
-          Call output
+          Call output (what WhatsApp hears)
           <select id="out"></select>
         </label>
+        <label>
+          Listen on (your headphones)
+          <select id="monitor"></select>
+        </label>
         <p class="tip">
-          Sound → Input must be <strong>BlackHole 2ch</strong>. Prefer Multi-Output (Headphones +
-          BlackHole) as call output so you can hear it.
+          Prefer <strong>BlackHole 2ch</strong> as call output. Turn on “Hear what they hear” so the
+          same mix plays in your headphones. Wear headphones to avoid feedback. Sound → Input must
+          stay BlackHole for WhatsApp.
         </p>
-        <button id="sessionBtn" class="btn primary" type="button">Start session</button>
+        <div class="row">
+          <button id="sessionBtn" class="btn primary" type="button">Start session</button>
+          <button id="monitorBtn" class="btn" type="button" disabled>Hear what they hear</button>
+        </div>
       </section>
 
       <section class="panel">
@@ -63,8 +71,7 @@
         <p id="status" class="status">Session off</p>
         <p class="tip">
           Working path: WhatsApp Web in <strong>Chrome</strong> + Original Sound (noise
-          suppression off) + mic = BlackHole during the call (More ⋯). BlackHole’s Sound → Input
-          meter must move while playing. See README.
+          suppression off) + mic = BlackHole during the call (More ⋯).
         </p>
       </section>
     </main>

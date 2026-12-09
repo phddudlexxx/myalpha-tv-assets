@@ -50,6 +50,8 @@ def status_payload() -> dict:
         "duration": mixer.duration_sec,
         "status_text": text,
         "music_gain": mixer.music_gain,
+        "monitor_enabled": mixer.monitor_enabled,
+        "monitor_id": mixer.monitor_id,
     }
 
 
@@ -117,12 +119,26 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json()
                 mic_id = int(body["mic_id"])
                 out_id = int(body["out_id"])
+                monitor_id = body.get("monitor_id")
+                monitor_id_i = int(monitor_id) if monitor_id is not None and monitor_id != "" else None
+                monitor_enabled = bool(body.get("monitor_enabled", True))
                 # Reject BlackHole as mic by name if possible
                 for i, name in input_devices():
                     if i == mic_id and "blackhole" in name.lower():
                         raise RuntimeError("Microphone cannot be BlackHole. Choose MacBook Pro Microphone.")
                 with _lock:
-                    mixer.start(mic_id, out_id)
+                    mixer.start(
+                        mic_id,
+                        out_id,
+                        monitor_id=monitor_id_i,
+                        monitor_enabled=monitor_enabled,
+                    )
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/monitor/toggle":
+                with _lock:
+                    mixer.set_monitor_enabled(not mixer.monitor_enabled)
                 self._json(200, status_payload())
                 return
 
