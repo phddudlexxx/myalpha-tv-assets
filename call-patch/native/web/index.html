@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CallPatch</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Syne:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <p class="brand">CallPatch</p>
+        <p class="tag">Native Mac audio into WhatsApp — mic mute keeps music on the call.</p>
+      </header>
+
+      <section class="panel">
+        <h2>1. Route audio</h2>
+        <label>
+          Your microphone
+          <select id="mic"></select>
+        </label>
+        <label>
+          Call output
+          <select id="out"></select>
+        </label>
+        <p class="tip">
+          Sound → Input must be <strong>BlackHole 2ch</strong>. Prefer Multi-Output (Headphones +
+          BlackHole) as call output so you can hear it.
+        </p>
+        <button id="sessionBtn" class="btn primary" type="button">Start session</button>
+      </section>
+
+      <section class="panel">
+        <h2>2. Meeting audio</h2>
+        <div class="file-row">
+          <label class="btn secondary file-btn">
+            Choose file…
+            <input id="file" type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov,.mkv" hidden />
+          </label>
+          <p id="fileName">No file loaded</p>
+        </div>
+
+        <p id="clock" class="clock">0:00 / 0:00</p>
+        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" />
+
+        <div class="row">
+          <button id="playBtn" class="btn primary" type="button" disabled>Play into call</button>
+          <button id="stopBtn" class="btn" type="button" disabled>Stop</button>
+          <button id="muteBtn" class="btn live" type="button" disabled>Mute my mic</button>
+        </div>
+
+        <label>
+          Music level
+          <input id="musicVol" type="range" min="0" max="2" step="0.05" value="0.85" />
+        </label>
+
+        <p id="status" class="status">Session off</p>
+        <p class="tip">
+          While playing, BlackHole’s Sound → Input meter must move. If it moves but WhatsApp is
+          silent, quit and reopen WhatsApp.
+        </p>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,8 +1,8 @@
 # CallPatch
 
-Desktop app for Mac: play music/messages into a WhatsApp cell meeting, and mute your mic while the track still reaches listeners.
+Play music/messages into a WhatsApp cell meeting on Mac. Mute your mic while the track still reaches listeners.
 
-## Open the app (UI)
+## Open CallPatch
 
 ```bash
 cd ~/myalpha-tv-assets/call-patch/native
@@ -10,26 +10,24 @@ git pull
 ./run.sh
 ```
 
-A **CallPatch window** opens with:
-- microphone / output dropdowns
-- **Choose file…** button (no Terminal dragging)
-- **Start session**
-- **Play into call** / **Mute my mic**
+Your browser opens **http://127.0.0.1:8765** with the full UI (file picker, big timer, play/mute).  
+Audio is handled natively (not by the browser), through BlackHole.
 
-Keep that window open during the meeting.
+Leave the Terminal window open while you use it.
 
-## One-time Mac audio setup
+## Mac sound setup (once)
 
 1. Install [BlackHole 2ch](https://existential.audio/blackhole/)
-2. **Audio MIDI Setup** → `+` → **Create Multi-Output Device** → tick **Headphones** + **BlackHole 2ch**
-3. **Sound → Output** → that Multi-Output
-4. **Sound → Input** → **BlackHole 2ch**
+2. Audio MIDI Setup → Create Multi-Output Device → Headphones + BlackHole
+3. Sound → **Output** → Multi-Output
+4. Sound → **Input** → BlackHole
 5. Quit and reopen WhatsApp
 
-In CallPatch UI:
-- Microphone = **MacBook Pro Microphone**
-- Call output = **Multi-Output** (or BlackHole)
+In CallPatch:
+- Microphone = MacBook Pro Microphone
+- Call output = Multi-Output (or BlackHole)
+- Start session → Choose file → Play into call
 
 ## If WhatsApp is silent
 
-BlackHole’s Sound → Input meter should move while you play. If it moves but WhatsApp is silent, fully quit/reopen WhatsApp, or use WhatsApp Web and set the call mic to BlackHole.
+While playing, BlackHole’s Sound → Input meter must move. If it moves but the call is silent, fully quit/reopen WhatsApp (or pick BlackHole as mic in WhatsApp Web).

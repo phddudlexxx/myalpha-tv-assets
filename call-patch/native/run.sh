@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+export TK_SILENCE_DEPRECATION=1
+
 if ! command -v python3 >/dev/null; then
   echo "python3 is required"
   exit 1
@@ -27,10 +29,19 @@ else
   source .venv/bin/activate
 fi
 
-# Default: open the desktop UI. Pass --cli for the old terminal controls.
-if [ "${1:-}" = "--cli" ]; then
-  shift
-  python mac_mixer_cli.py "$@"
-else
-  python mac_gui.py "$@"
-fi
+# Default: browser UI + native audio (reliable on modern macOS).
+# ./run.sh --tk   → old Tk window (often blank on macOS)
+# ./run.sh --cli  → terminal controls
+case "${1:-}" in
+  --tk)
+    shift
+    python mac_gui.py "$@"
+    ;;
+  --cli)
+    shift
+    python mac_mixer_cli.py "$@"
+    ;;
+  *)
+    python mac_server.py "$@"
+    ;;
+esac
