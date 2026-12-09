@@ -28,6 +28,16 @@ In CallPatch:
 - Call output = Multi-Output (or BlackHole)
 - Start session → Choose file → Play into call
 
-## If WhatsApp is silent
+## If WhatsApp Desktop stays on MacBook mic
 
-While playing, BlackHole’s Sound → Input meter must move. If it moves but the call is silent, fully quit/reopen WhatsApp (or pick BlackHole as mic in WhatsApp Web).
+WhatsApp Desktop on Mac often **refuses virtual mics** (BlackHole) and keeps the system mic even after reboot. CallPatch cannot override that.
+
+**Use WhatsApp Web for the meeting call:**
+
+1. Keep CallPatch running (`./run.sh`) with Sound → Input = BlackHole
+2. Open [web.whatsapp.com](https://web.whatsapp.com) in Chrome/Safari and link your phone
+3. Start/join the **voice call from WhatsApp Web** (not the Desktop app)
+4. In the call window, open mic/camera settings and set microphone to **BlackHole 2ch**
+5. Play into call in CallPatch — listeners should hear it
+
+Optional Mac workaround some people use: Audio MIDI Setup → Create **Aggregate Device** containing only BlackHole 2ch → set Sound → Input to that Aggregate → quit/reopen WhatsApp Desktop. Web is more reliable.
