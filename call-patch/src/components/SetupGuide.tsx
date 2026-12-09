@@ -72,12 +72,29 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
               </ul>
             </li>
             <li>
-              <strong>Meeting flow</strong>
+              <strong>Meeting flow (file in CallPatch)</strong>
               <ul>
                 <li>Join the WhatsApp call on Desktop</li>
                 <li>Start session → load audio → Play into call</li>
                 <li>Mute mic in CallPatch when only the track should be heard</li>
                 <li>Unmute in CallPatch when you need to speak</li>
+              </ul>
+            </li>
+            <li>
+              <strong>Or play from VLC / another app</strong>
+              <ul>
+                <li>In CallPatch: Start session with output = BlackHole (no need to load a file)</li>
+                <li>
+                  In VLC: Audio → Audio Device → <em>BlackHole 2ch</em> (so VLC feeds the call)
+                </li>
+                <li>
+                  To hear VLC yourself: open <em>Audio MIDI Setup</em> → create a Multi-Output Device
+                  with your headphones <em>and</em> BlackHole, then set VLC (or Mac sound output) to
+                  that Multi-Output
+                </li>
+                <li>
+                  Mute with CallPatch’s mic mute when you want only VLC heard; keep WhatsApp unmuted
+                </li>
               </ul>
             </li>
           </ol>
