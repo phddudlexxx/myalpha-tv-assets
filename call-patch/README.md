@@ -7,23 +7,25 @@ Play music/messages into a WhatsApp cell meeting on Mac. Mute your mic while the
 After `git pull`:
 
 1. Open Finder → `myalpha-tv-assets/call-patch/native/`
-2. Double-click **`CallPatch.app`** (green **CP** icon)  
-   Keep it **inside** `call-patch/native/` (don’t move only the .app elsewhere).  
-   Or use **`Start CallPatch.command`** if you want to see Terminal output.
-3. Browser UI opens at **http://127.0.0.1:8765** — Dock icon stays until you quit CallPatch
+2. **Easiest / most reliable:** double-click **`Start CallPatch.command`**  
+   A Terminal window opens and stays open — that is normal.  
+   Or double-click **`CallPatch.app`** (green CP) — it opens that same Terminal flow.
+3. Browser UI opens at **http://127.0.0.1:8765**. Leave Terminal open during the meeting.
+
+Keep both files inside `call-patch/native/` (don’t move only the .app).
 
 First open: right-click → **Open** if macOS warns about an unidentified developer.
 
-If the Dock icon only flashes: pull the latest fix, then in Terminal:
-
 ```bash
-cd ~/myalpha-tv-assets/call-patch/native
-xattr -dr com.apple.quarantine CallPatch.app
-chmod +x CallPatch.app/Contents/MacOS/CallPatch run.sh
-open CallPatch.app
+cd ~/myalpha-tv-assets
+git pull origin cursor/cell-call-audio-patch-35a6
+cd call-patch/native
+xattr -dr com.apple.quarantine CallPatch.app "Start CallPatch.command"
+chmod +x "Start CallPatch.command" CallPatch.app/Contents/MacOS/CallPatch CallPatch.app/Contents/Resources/launch.sh run.sh
+open "Start CallPatch.command"
 ```
 
-Startup errors land in `~/Library/Logs/CallPatch-launch.log`.
+If something fails, read the Terminal output. Also: `~/Library/Logs/CallPatch-launch.log`.
 
 ## Confirmed working call path
 
