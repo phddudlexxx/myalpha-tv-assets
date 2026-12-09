@@ -64,11 +64,38 @@ Even with BlackHole selected, WhatsApp’s call processing often removes music (
 
 Safari cannot do this WebRTC override the same way.
 
-### Practical fallback when WhatsApp still kills music
+## Options that actually work (ranked)
 
-Use **Zoom** (or Meet/Discord) for cells that need shared audio:
+WhatsApp is a weak fit for shared worship/message audio. Prefer one of these:
 
-- Mic = BlackHole (or Aggregate of mic + BlackHole)  
-- Enable **Original sound for musicians** / turn off noise suppression  
+### 1) Zoom + CallPatch (best if you can leave WhatsApp for the meeting)
+
+1. Keep BlackHole + CallPatch as today (Sound → Input = BlackHole)  
+2. Host the cell on **Zoom**  
+3. Zoom → Settings → Audio → **Original sound for musicians** (on)  
+4. Zoom mic = **BlackHole 2ch**  
+5. Play / mute mic in CallPatch as usual  
+
+Same CallPatch UI; Zoom simply does not strip music.
+
+### 2) Stay on WhatsApp — don’t inject audio
+
+Keep the voice/video call for talking. **Send the track in the WhatsApp group** (or a private note) and ask everyone to play it on their phone at the same time. Host mutes during that stretch. Ugly but reliable; no BlackHole needed.
+
+### 3) Google Meet
+
+Meet in Chrome → turn **noise cancellation off** in audio settings. Mic = BlackHole, or **Present → a tab / window with audio** for the track. CallPatch still works for mic+music mix if you point Meet at BlackHole.
+
+### 4) Discord
+
+Voice channel → User Settings → Voice → turn off noise suppression / noise reduction. Mic = BlackHole. Or screen-share with audio.
+
+### 5) In-person room only
+
+If the cell is together in one room: play on speakers and leave WhatsApp on speakerphone. Does **not** help remote listeners.
+
+---
+
+Paid apps (Loopback, Audio Hijack) hit the **same** WhatsApp noise-cancellation wall. They do not unlock WhatsApp.
 
 Optional Desktop workaround: Audio MIDI Setup → **Aggregate Device** with only BlackHole → Sound → Input = that Aggregate → quit/reopen WhatsApp. This helps device selection; it does **not** disable WhatsApp noise cancellation.
