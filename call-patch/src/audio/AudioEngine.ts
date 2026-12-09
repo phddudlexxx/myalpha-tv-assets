@@ -91,6 +91,42 @@ export class AudioEngine {
       }))
   }
 
+  /** macOS/Safari often require this before setSinkId may target BlackHole. */
+  static async pickOutputDevice(): Promise<DeviceInfo> {
+    const mediaDevices = navigator.mediaDevices as MediaDevices & {
+      selectAudioOutput?: () => Promise<MediaDeviceInfo>
+    }
+    if (typeof mediaDevices.selectAudioOutput !== 'function') {
+      throw new Error(
+        'This browser cannot pick a call output device. Use Safari 18.4+, Chrome, Edge, or Firefox.',
+      )
+    }
+    const device = await mediaDevices.selectAudioOutput()
+    return {
+      deviceId: device.deviceId,
+      label: device.label || `Speaker (${device.deviceId.slice(0, 6)})`,
+    }
+  }
+
+  private async applyCallOutput(deviceId: string): Promise<void> {
+    if (!this.callAudio) return
+    if (!('setSinkId' in this.callAudio)) {
+      throw new Error(
+        'This browser cannot send CallPatch audio to BlackHole. Use Safari 18.4+, Chrome, Edge, or Firefox.',
+      )
+    }
+    const audio = this.callAudio as HTMLAudioElement & {
+      setSinkId: (id: string) => Promise<void>
+      sinkId: string
+    }
+    await audio.setSinkId(deviceId)
+    if (audio.sinkId && audio.sinkId !== deviceId) {
+      throw new Error(
+        'Could not lock output to BlackHole. Click “Allow BlackHole output”, choose BlackHole 2ch, then Start session again.',
+      )
+    }
+  }
+
   async start(opts: {
     micDeviceId?: string
     callOutputId?: string
@@ -98,14 +134,19 @@ export class AudioEngine {
   }): Promise<void> {
     await this.stop()
 
+    if (!opts.callOutputId) {
+      throw new Error('Choose BlackHole 2ch as call output before starting.')
+    }
+
     const ctx = new AudioContext()
     this.ctx = ctx
 
+    // Echo cancellation on: reduces speaker→mic howling if Monitor is on by mistake.
     const micConstraints: MediaStreamConstraints = {
       audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
         ...(opts.micDeviceId ? { deviceId: { exact: opts.micDeviceId } } : {}),
       },
       video: false,
@@ -135,16 +176,24 @@ export class AudioEngine {
     this.callAudio = new Audio()
     this.callAudio.autoplay = true
     this.callAudio.srcObject = this.callDest.stream
-    if (opts.callOutputId && 'setSinkId' in this.callAudio) {
-      try {
-        await (this.callAudio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> }).setSinkId(
-          opts.callOutputId,
-        )
-      } catch (err) {
-        console.warn('Could not set call output device', err)
-      }
+
+    // Must succeed before play(): otherwise mix spills to laptop speakers and causes feedback.
+    try {
+      await this.applyCallOutput(opts.callOutputId)
+    } catch (err) {
+      await this.stop()
+      throw err instanceof Error
+        ? err
+        : new Error(
+            'Could not send audio to BlackHole. Click “Allow BlackHole output”, pick BlackHole 2ch, then try again.',
+          )
     }
-    await this.callAudio.play().catch(() => undefined)
+
+    try {
+      await this.callAudio.play()
+    } catch {
+      /* autoplay may need a gesture; start is already a gesture */
+    }
 
     // Graph: mic -> micGain -> micAnalyser -> master
     //        music -> musicGain -> musicAnalyser -> master
@@ -284,10 +333,7 @@ export class AudioEngine {
   }
 
   async setCallOutput(deviceId: string): Promise<void> {
-    if (!this.callAudio || !('setSinkId' in this.callAudio)) return
-    await (this.callAudio as HTMLAudioElement & { setSinkId: (id: string) => Promise<void> }).setSinkId(
-      deviceId,
-    )
+    await this.applyCallOutput(deviceId)
   }
 
   private levelFrom(analyser: AnalyserNode | null): number {

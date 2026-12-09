@@ -206,6 +206,13 @@ a {
   color: var(--ink-soft);
 }
 
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin: 0 0 0.9rem;
+}
+
 .warn {
   margin: 0 0 0.9rem;
   padding: 0.7rem 0.8rem;

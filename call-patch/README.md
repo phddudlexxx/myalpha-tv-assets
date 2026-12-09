@@ -15,12 +15,13 @@ WhatsApp Desktop on Mac has **no microphone device picker**. It uses **System Se
 3. **Quit WhatsApp completely** and open it again (so it picks up BlackHole)
 4. Open CallPatch in your usual browser. After installing BlackHole, reopen that browser once so the device appears.
 5. In CallPatch:
+   - Click **Allow BlackHole output** → choose **BlackHole 2ch**
    - Microphone = your real mic
-   - Call output = **BlackHole 2ch**
-   - Monitor on + headphones (avoids echo)
+   - **Monitor off** (laptop speakers + mic cause feedback when the call ends)
 6. Join the call → **Start session** → load audio → **Play into call**
 7. While it plays, confirm **Sound → Input** level meter on BlackHole is moving
 8. Use **Mute my mic** when only the track should be heard; unmute when you speak
+9. Click **End session** when you hang up
 
 ## Play from VLC (or any other app)
 
@@ -58,6 +59,6 @@ npm run preview
 
 ## Notes
 
-- Prefer headphones when Monitor is on.
+- Keep Monitor off unless you use headphones. Speakers + mic = feedback/howl (especially when the WhatsApp call ends).
 - After installing BlackHole, reopen the browser you use for CallPatch so the device appears.
 - WhatsApp on iPhone/Android cannot pick BlackHole; use WhatsApp Desktop on the Mac running CallPatch.

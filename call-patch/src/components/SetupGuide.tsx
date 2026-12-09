@@ -66,10 +66,14 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
             <li>
               <strong>In CallPatch</strong>
               <ul>
+                <li>Click <em>Allow BlackHole output</em> and choose BlackHole 2ch</li>
                 <li>Your microphone = built-in or headset mic</li>
-                <li>Call output = <em>BlackHole 2ch</em></li>
+                <li>
+                  Leave <em>Monitor</em> off (speakers + mic = feedback / howl when the call ends)
+                </li>
                 <li>Start session, then Play into call (or use VLC — see below)</li>
                 <li>While audio plays, the Sound → Input meter on BlackHole should move</li>
+                <li>Click End session when the call ends — don’t leave it running into speakers</li>
               </ul>
             </li>
             <li>

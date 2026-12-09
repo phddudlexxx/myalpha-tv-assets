@@ -49,7 +49,7 @@ export default function App() {
   const [outputs, setOutputs] = useState<DeviceInfo[]>([])
   const [micId, setMicId] = useState('')
   const [outId, setOutId] = useState('')
-  const [monitor, setMonitor] = useState(true)
+  const [monitor, setMonitor] = useState(false)
   const [musicVol, setMusicVol] = useState(0.85)
   const [masterVol, setMasterVol] = useState(1)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -167,9 +167,30 @@ export default function App() {
     if (state.running) {
       try {
         await engineRef.current?.setCallOutput(id)
+        setError(null)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not switch output')
       }
+    }
+  }
+
+  async function allowBlackHoleOutput() {
+    setError(null)
+    try {
+      const device = await AudioEngine.pickOutputDevice()
+      setOutId(device.deviceId)
+      setOutputs((prev) => {
+        if (prev.some((d) => d.deviceId === device.deviceId)) return prev
+        return [...prev, device]
+      })
+      if (state.running) {
+        await engineRef.current?.setCallOutput(device.deviceId)
+      }
+      if (!looksLikeBlackHole(device.label) && !looksLikeVirtualCable(device.label)) {
+        setError(`Picked “${device.label}”. Choose BlackHole 2ch in that dialog so WhatsApp can hear the mix.`)
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not authorize call output')
     }
   }
 
@@ -207,9 +228,9 @@ export default function App() {
       <p className="mac-strip">
         {blackHoleFound ? (
           <>
-            <strong>Mac path:</strong> CallPatch output → <code>BlackHole 2ch</code>. WhatsApp has
-            no mic picker — set <code>System Settings → Sound → Input → BlackHole 2ch</code>, then
-            quit &amp; reopen WhatsApp. Mute only in CallPatch while music plays.
+            <strong>Mac path:</strong> click <code>Allow BlackHole output</code>, pick BlackHole.
+            Sound → Input = BlackHole, then quit &amp; reopen WhatsApp. Keep Monitor off (laptop
+            speakers + mic = feedback when the call ends).
           </>
         ) : (
           <>
@@ -273,18 +294,30 @@ export default function App() {
             </p>
           ) : null}
 
+          <div className="device-actions">
+            <button type="button" className="btn btn--secondary btn--small" onClick={() => void allowBlackHoleOutput()}>
+              Allow BlackHole output
+            </button>
+            <button type="button" className="btn btn--ghost btn--small" onClick={() => void refreshDevices()}>
+              Refresh devices
+            </button>
+          </div>
+
           <label className="check">
             <input
               type="checkbox"
               checked={monitor}
               onChange={(e) => setMonitor(e.target.checked)}
             />
-            <span>Monitor mix on my speakers / headphones</span>
+            <span>Monitor mix (headphones only — speakers cause feedback)</span>
           </label>
 
-          <button type="button" className="btn btn--ghost btn--small" onClick={() => void refreshDevices()}>
-            Refresh devices
-          </button>
+          {monitor && (
+            <p className="warn">
+              Monitor is on. Use headphones. Laptop speakers + open mic causes the howl you hear when
+              the WhatsApp call ends. Prefer Monitor off.
+            </p>
+          )}
         </section>
 
         <section className="panel transport">
