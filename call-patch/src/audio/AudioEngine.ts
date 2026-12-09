@@ -133,19 +133,38 @@ export class AudioEngine {
 
   async start(opts: {
     micDeviceId?: string
+    /** When true, play mix to Mac system output (use with Multi-Output Device). */
+    systemOutputMode: boolean
     callOutputId?: string
     monitor: boolean
   }): Promise<void> {
     await this.stop()
 
-    if (!opts.callOutputId) {
-      throw new Error('Choose BlackHole 2ch as call output before starting.')
+    if (!opts.systemOutputMode && !opts.callOutputId) {
+      throw new Error('Choose BlackHole 2ch as call output, or enable Mac Multi-Output mode.')
     }
 
     const ctx = new AudioContext()
     this.ctx = ctx
     if (ctx.state === 'suspended') {
       await ctx.resume()
+    }
+
+    // Chromium/Arc: route the whole graph to a device when supported.
+    const ctxWithSink = ctx as AudioContext & {
+      setSinkId?: (id: string) => Promise<void>
+      sinkId?: string
+    }
+    if (
+      !opts.systemOutputMode &&
+      opts.callOutputId &&
+      typeof ctxWithSink.setSinkId === 'function'
+    ) {
+      try {
+        await ctxWithSink.setSinkId(opts.callOutputId)
+      } catch {
+        /* fall through to HTMLAudioElement sink */
+      }
     }
 
     // Prefer the chosen real mic. Fall back to ideal if exact fails on some Macs.
@@ -201,37 +220,9 @@ export class AudioEngine {
       a.smoothingTimeConstant = 0.5
     }
 
-    this.callDest = ctx.createMediaStreamDestination()
-    this.callAudio = new Audio()
-    this.callAudio.autoplay = true
-    this.callAudio.muted = false
-    this.callAudio.volume = 1
-    this.callAudio.setAttribute('playsinline', 'true')
-    this.callAudio.style.display = 'none'
-    document.body.appendChild(this.callAudio)
-    this.callAudio.srcObject = this.callDest.stream
-
-    // Must succeed before play(): otherwise mix spills to laptop speakers and causes feedback.
-    try {
-      await this.applyCallOutput(opts.callOutputId)
-    } catch (err) {
-      await this.stop()
-      throw err instanceof Error
-        ? err
-        : new Error(
-            'Could not send audio to BlackHole. Click “Allow BlackHole output”, pick BlackHole 2ch, then try again.',
-          )
-    }
-
-    try {
-      await this.callAudio.play()
-    } catch {
-      /* autoplay may need a gesture; start is already a gesture */
-    }
-
     // Graph: mic -> micAnalyser (meter) -> micGain (mute/boost) -> master
     //        music -> musicGain -> musicAnalyser -> master
-    //        master -> outAnalyser -> callDest (+ optional monitor to speakers)
+    //        master -> outAnalyser -> system output and/or BlackHole via setSinkId
     this.micSource.connect(this.micAnalyser)
     this.micAnalyser.connect(this.micGain)
     this.micGain.connect(this.masterGain)
@@ -240,9 +231,43 @@ export class AudioEngine {
     this.musicAnalyser.connect(this.masterGain)
 
     this.masterGain.connect(this.outAnalyser)
-    this.outAnalyser.connect(this.callDest)
-    this.outAnalyser.connect(this.monitorGain)
-    this.monitorGain.connect(ctx.destination)
+
+    if (opts.systemOutputMode) {
+      // Reliable Mac path: Mac Sound Output = Multi-Output (Headphones + BlackHole).
+      // CallPatch plays to system output; BlackHole feeds WhatsApp.
+      this.outAnalyser.connect(ctx.destination)
+    } else {
+      this.callDest = ctx.createMediaStreamDestination()
+      this.callAudio = new Audio()
+      this.callAudio.autoplay = true
+      this.callAudio.muted = false
+      this.callAudio.volume = 1
+      this.callAudio.setAttribute('playsinline', 'true')
+      this.callAudio.style.display = 'none'
+      document.body.appendChild(this.callAudio)
+      this.callAudio.srcObject = this.callDest.stream
+
+      try {
+        await this.applyCallOutput(opts.callOutputId!)
+      } catch (err) {
+        await this.stop()
+        throw err instanceof Error
+          ? err
+          : new Error(
+              'Could not send audio to BlackHole. Use Mac Multi-Output mode instead (recommended).',
+            )
+      }
+
+      try {
+        await this.callAudio.play()
+      } catch {
+        /* autoplay may need a gesture; start is already a gesture */
+      }
+
+      this.outAnalyser.connect(this.callDest)
+      this.outAnalyser.connect(this.monitorGain)
+      this.monitorGain.connect(ctx.destination)
+    }
 
     if (this.musicEl && !this.musicSource) {
       this.attachMusicElement(this.musicEl)

@@ -52,6 +52,8 @@ export default function App() {
   const [micId, setMicId] = useState('')
   const [outId, setOutId] = useState('')
   const [monitor, setMonitor] = useState(false)
+  /** Recommended on Mac: play to system output via Multi-Output (Headphones + BlackHole). */
+  const [systemOutputMode, setSystemOutputMode] = useState(true)
   const [musicVol, setMusicVol] = useState(0.85)
   const [masterVol, setMasterVol] = useState(1)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -133,7 +135,7 @@ export default function App() {
       )
       return
     }
-    if (micId && outId && micId === outId) {
+    if (!systemOutputMode && micId && outId && micId === outId) {
       setError('Mic and call output cannot be the same device. That creates a feedback loop.')
       return
     }
@@ -142,8 +144,9 @@ export default function App() {
     try {
       await engine.start({
         micDeviceId: micId || undefined,
-        callOutputId: outId || undefined,
-        monitor,
+        systemOutputMode,
+        callOutputId: systemOutputMode ? undefined : outId || undefined,
+        monitor: systemOutputMode ? false : monitor,
       })
       engine.setMusicVolume(musicVol)
       engine.setMasterVolume(masterVol)
@@ -274,9 +277,9 @@ export default function App() {
       <p className="mac-strip">
         {blackHoleFound ? (
           <>
-            <strong>Mac path:</strong> click <code>Allow BlackHole output</code>, pick BlackHole.
-            Sound → Input = BlackHole, then quit &amp; reopen WhatsApp. Keep Monitor off (laptop
-            speakers + mic = feedback when the call ends).
+            <strong>Working Mac path:</strong> Audio MIDI Setup → Multi-Output Device (Headphones +
+            BlackHole). Sound → <em>Output</em> = that Multi-Output. Sound → <em>Input</em> =
+            BlackHole. In CallPatch leave <em>Mac Multi-Output mode</em> on, then Play into call.
           </>
         ) : (
           <>
@@ -284,8 +287,7 @@ export default function App() {
             <a href="https://existential.audio/blackhole/" target="_blank" rel="noreferrer">
               BlackHole 2ch
             </a>
-            , then reopen CallPatch and Refresh devices. WhatsApp uses Mac Sound → Input, not an
-            in-app mic menu.
+            , then create a Multi-Output Device with your headphones + BlackHole.
           </>
         )}
       </p>
@@ -294,9 +296,27 @@ export default function App() {
         <section className="panel devices">
           <h2>Route audio</h2>
           <p className="panel__hint">
-            Mic comes in here. Mixed sound goes out to BlackHole. WhatsApp Desktop follows Mac Sound
-            → Input (set that to BlackHole).
+            Mic + music mix goes to your Mac sound output. With a Multi-Output Device that includes
+            BlackHole, WhatsApp (Sound → Input = BlackHole) hears the mix.
           </p>
+
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={systemOutputMode}
+              disabled={state.running}
+              onChange={(e) => setSystemOutputMode(e.target.checked)}
+            />
+            <span>Mac Multi-Output mode (recommended — fixes “nothing in the call”)</span>
+          </label>
+
+          {systemOutputMode && (
+            <p className="ok">
+              1) Spotlight → Audio MIDI Setup → + → Create Multi-Output Device → tick Headphones and
+              BlackHole 2ch. 2) Sound → Output = that Multi-Output. 3) Sound → Input = BlackHole. 4)
+              Quit/reopen WhatsApp. Use headphones to avoid feedback.
+            </p>
+          )}
 
           <label className="field">
             <span>Your microphone (real mic only)</span>
@@ -327,68 +347,79 @@ export default function App() {
             </p>
           )}
 
-          <label className="field">
-            <span>Call output (BlackHole)</span>
-            <select value={outId} onChange={(e) => void onOutputChange(e.target.value)}>
-              {outputs.length === 0 && <option value="">No outputs found</option>}
-              {outputs.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label}
-                  {looksLikeBlackHole(d.label)
-                    ? ' · use this'
-                    : looksLikeVirtualCable(d.label)
-                      ? ' · virtual'
-                      : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!systemOutputMode && (
+            <>
+              <label className="field">
+                <span>Call output (BlackHole)</span>
+                <select value={outId} onChange={(e) => void onOutputChange(e.target.value)}>
+                  {outputs.length === 0 && <option value="">No outputs found</option>}
+                  {outputs.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                      {looksLikeBlackHole(d.label)
+                        ? ' · use this'
+                        : looksLikeVirtualCable(d.label)
+                          ? ' · virtual'
+                          : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          {blackHoleSelected ? (
-            <p className="ok">
-              Output is BlackHole. Set System Settings → Sound → Input → BlackHole 2ch, quit and
-              reopen WhatsApp, and keep the call unmuted while music plays.
-            </p>
-          ) : outputs.length > 0 ? (
-            <p className="warn">
-              {blackHoleFound
-                ? 'Select BlackHole 2ch as call output so WhatsApp can hear the mix.'
-                : 'BlackHole not found. Install BlackHole 2ch, reopen this page, then Refresh devices.'}
-            </p>
-          ) : null}
+              {blackHoleSelected ? (
+                <p className="ok">
+                  Direct BlackHole output selected. If the call stays silent, switch back to Mac
+                  Multi-Output mode.
+                </p>
+              ) : outputs.length > 0 ? (
+                <p className="warn">
+                  {blackHoleFound
+                    ? 'Select BlackHole 2ch, or use Mac Multi-Output mode instead.'
+                    : 'BlackHole not found. Install BlackHole 2ch, then Refresh devices.'}
+                </p>
+              ) : null}
+
+              <div className="device-actions">
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--small"
+                  onClick={() => void allowBlackHoleOutput()}
+                >
+                  Allow BlackHole output
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--small"
+                  disabled={!state.running || busy}
+                  onClick={() => void testBlackHole()}
+                >
+                  Test BlackHole
+                </button>
+              </div>
+
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={monitor}
+                  onChange={(e) => setMonitor(e.target.checked)}
+                />
+                <span>Monitor mix (headphones only — speakers cause feedback)</span>
+              </label>
+
+              {monitor && (
+                <p className="warn">
+                  Monitor is on. Use headphones. Laptop speakers + open mic causes feedback when the
+                  call ends.
+                </p>
+              )}
+            </>
+          )}
 
           <div className="device-actions">
-            <button type="button" className="btn btn--secondary btn--small" onClick={() => void allowBlackHoleOutput()}>
-              Allow BlackHole output
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--small"
-              disabled={!state.running || busy}
-              onClick={() => void testBlackHole()}
-            >
-              Test BlackHole
-            </button>
             <button type="button" className="btn btn--ghost btn--small" onClick={() => void refreshDevices()}>
               Refresh devices
             </button>
           </div>
-
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={monitor}
-              onChange={(e) => setMonitor(e.target.checked)}
-            />
-            <span>Monitor mix (headphones only — speakers cause feedback)</span>
-          </label>
-
-          {monitor && (
-            <p className="warn">
-              Monitor is on. Use headphones. Laptop speakers + open mic causes the howl you hear when
-              the WhatsApp call ends. Prefer Monitor off.
-            </p>
-          )}
         </section>
 
         <section className="panel transport">
