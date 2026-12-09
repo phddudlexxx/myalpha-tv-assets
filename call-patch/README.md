@@ -10,7 +10,9 @@ git pull origin cursor/cell-call-audio-patch-35a6
 open "call-patch/native/Install CallPatch.command"
 ```
 
-Drag the green **CP** icon to the Dock. After that, just click the Dock icon.
+That installs to `~/Applications/CallPatch.app`, starts CallPatch, and opens the browser UI.
+
+**Dock:** Finder will show CallPatch — **drag it to the Dock yourself once**. macOS does not put it there automatically. After that, click the Dock icon to start.
 
 ## Chrome path (the one that works)
 

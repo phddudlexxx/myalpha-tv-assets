@@ -1,122 +1,181 @@
-#!/bin/bash
-# Click the icon → CallPatch runs in the background. No Terminal. No Cursor.
-# This process stays alive so the Dock icon remains until you quit CallPatch.
+#!/usr/bin/env python3
+"""CallPatch.app entry — Launch Services–friendly (not a bash script)."""
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
-export TK_SILENCE_DEPRECATION=1
-export HOME="${HOME:-/Users/$(/usr/bin/id -un)}"
+from __future__ import annotations
 
-LOG="$HOME/Library/Logs/CallPatch.log"
-PIDFILE="$HOME/Library/Logs/CallPatch.pid"
-mkdir -p "$HOME/Library/Logs"
+import os
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
 
-APP_CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
-APP_BUNDLE="$(cd "$APP_CONTENTS/.." && pwd)"
-RUNTIME="$APP_CONTENTS/Resources/runtime"
+HOME = Path.home()
+LOG = HOME / "Library" / "Logs" / "CallPatch.log"
+PIDFILE = HOME / "Library" / "Logs" / "CallPatch.pid"
+URL = "http://127.0.0.1:8765/"
+STATUS = "http://127.0.0.1:8765/api/status"
 
-# Dev fallback: app still inside the git checkout next to run.sh
-if [[ ! -f "$RUNTIME/run.sh" ]]; then
-  RUNTIME="$(cd "$APP_BUNDLE/.." && pwd)"
-fi
 
-exec >>"$LOG" 2>&1
-echo "---- $(/bin/date) ----"
-echo "bundle=$APP_BUNDLE"
-echo "runtime=$RUNTIME"
+def log(msg: str) -> None:
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(msg + "\n")
 
-notify() {
-  /usr/bin/osascript -e "display notification \"$1\" with title \"CallPatch\"" >/dev/null 2>&1 || true
-}
 
-alert() {
-  /usr/bin/osascript >/dev/null 2>&1 <<EOF || true
-display dialog "$1" buttons {"OK"} default button 1 with title "CallPatch"
-EOF
-}
+def alert(msg: str) -> None:
+    safe = msg.replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(
+        ["osascript", "-e", f'display dialog "{safe}" buttons {{"OK"}} default button 1 with title "CallPatch"'],
+        check=False,
+        capture_output=True,
+    )
 
-server_up() {
-  /usr/bin/curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1
-}
 
-open_ui() {
-  /usr/bin/open "http://127.0.0.1:8765/"
-}
+def notify(msg: str) -> None:
+    safe = msg.replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(
+        ["osascript", "-e", f'display notification "{safe}" with title "CallPatch"'],
+        check=False,
+        capture_output=True,
+    )
 
-cleanup() {
-  if [[ -n "${SERVER_PID:-}" ]]; then
-    kill "$SERVER_PID" 2>/dev/null || true
-    # Kill python children of the run script too
-    pkill -P "$SERVER_PID" 2>/dev/null || true
-  fi
-  rm -f "$PIDFILE"
-}
-trap cleanup EXIT TERM INT HUP
 
-if [[ ! -f "$RUNTIME/run.sh" ]]; then
-  alert "CallPatch files are missing. Open Install CallPatch.command once from the call-patch/native folder after git pull."
-  /bin/sleep 30
-  exit 1
-fi
+def server_up() -> bool:
+    try:
+        with urllib.request.urlopen(STATUS, timeout=1) as r:
+            return r.status == 200
+    except Exception:
+        return False
 
-/bin/chmod +x "$RUNTIME/run.sh" 2>/dev/null || true
-/usr/bin/xattr -dr com.apple.quarantine "$APP_BUNDLE" 2>/dev/null || true
 
-# Already running → just show UI and keep Dock icon while it runs
-if server_up; then
-  open_ui
-  notify "CallPatch is ready"
-  while server_up; do /bin/sleep 3; done
-  exit 0
-fi
+def open_ui() -> None:
+    subprocess.run(["open", URL], check=False)
 
-cd "$RUNTIME" || {
-  alert "Could not open CallPatch runtime folder."
-  /bin/sleep 30
-  exit 1
-}
 
-# Missing tools → clear Mac-style message (no Terminal)
-if ! command -v python3 >/dev/null 2>&1; then
-  alert "Python 3 is required. Install it from python.org or with Homebrew, then click CallPatch again."
-  /bin/sleep 30
-  exit 1
-fi
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  alert "ffmpeg is required. Install with Homebrew (brew install ffmpeg), then click CallPatch again."
-  /bin/sleep 30
-  exit 1
-fi
+def which(cmd: str) -> str | None:
+    for folder in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"):
+        p = Path(folder) / cmd
+        if p.is_file() and os.access(p, os.X_OK):
+            return str(p)
+    return None
 
-notify "Starting CallPatch…"
 
-# Start headless — output only to the log file
-./run.sh &
-SERVER_PID=$!
-echo "$SERVER_PID" >"$PIDFILE"
-echo "started pid=$SERVER_PID"
+def main() -> int:
+    os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ.get(
+        "PATH", ""
+    )
+    os.environ["TK_SILENCE_DEPRECATION"] = "1"
 
-# Wait until UI is up, or the process dies
-i=0
-while [[ "$i" -lt 180 ]]; do
-  if server_up; then
-    open_ui
-    notify "CallPatch is ready — leave this Dock icon running"
-    # Stay alive in the Dock until the server stops or user quits the app
-    wait "$SERVER_PID" 2>/dev/null || true
-    exit 0
-  fi
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    wait "$SERVER_PID" 2>/dev/null || true
-    tail -30 "$LOG" >"$HOME/Library/Logs/CallPatch-last-error.txt" 2>/dev/null || true
-    /usr/bin/open -a TextEdit "$HOME/Library/Logs/CallPatch-last-error.txt" 2>/dev/null || true
-    alert "CallPatch could not start. The error log was opened in TextEdit. Fix the error, then click the icon again."
-    /bin/sleep 30
-    exit 1
-  fi
-  i=$((i + 1))
-  /bin/sleep 1
-done
+    here = Path(__file__).resolve()
+    contents = here.parent.parent
+    bundle = contents.parent
+    runtime = contents / "Resources" / "runtime"
+    if not (runtime / "run.sh").is_file():
+        runtime = bundle.parent  # dev layout next to repo native/
 
-alert "CallPatch is taking too long to start. See ~/Library/Logs/CallPatch.log"
-/bin/sleep 30
-exit 1
+    log(f"---- {time.strftime('%Y-%m-%d %H:%M:%S')} ----")
+    log(f"bundle={bundle}")
+    log(f"runtime={runtime}")
+
+    # Clear quarantine so Finder/Dock can launch us next time
+    subprocess.run(["xattr", "-dr", "com.apple.quarantine", str(bundle)], check=False, capture_output=True)
+
+    if not (runtime / "run.sh").is_file():
+        alert("CallPatch runtime is missing. Run Install CallPatch.command from call-patch/native after git pull.")
+        time.sleep(20)
+        return 1
+
+    run_sh = runtime / "run.sh"
+    run_sh.chmod(0o755)
+
+    proc: subprocess.Popen | None = None
+
+    def cleanup(*_args: object) -> None:
+        if proc and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except Exception:
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+        try:
+            PIDFILE.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    signal.signal(signal.SIGTERM, cleanup)
+    signal.signal(signal.SIGINT, cleanup)
+
+    if server_up():
+        open_ui()
+        notify("CallPatch is ready")
+        while server_up():
+            time.sleep(3)
+        return 0
+
+    if not which("python3"):
+        alert("Python 3 is required. Install Python, then click CallPatch again.")
+        time.sleep(20)
+        return 1
+    if not which("ffmpeg"):
+        alert("ffmpeg is required. In Terminal run: brew install ffmpeg — then click CallPatch again.")
+        time.sleep(20)
+        return 1
+
+    notify("Starting CallPatch…")
+    with LOG.open("a", encoding="utf-8") as logf:
+        proc = subprocess.Popen(
+            ["bash", str(run_sh)],
+            cwd=str(runtime),
+            stdout=logf,
+            stderr=logf,
+            start_new_session=True,
+        )
+    PIDFILE.write_text(str(proc.pid), encoding="utf-8")
+    log(f"started pid={proc.pid}")
+
+    for i in range(180):
+        if server_up():
+            open_ui()
+            notify("CallPatch is ready")
+            # Stay alive so Dock keeps the icon until you Quit
+            while True:
+                if proc.poll() is not None:
+                    break
+                if not server_up() and proc.poll() is not None:
+                    break
+                time.sleep(2)
+                if proc.poll() is not None:
+                    break
+            cleanup()
+            return 0
+        if proc.poll() is not None:
+            err = HOME / "Library" / "Logs" / "CallPatch-last-error.txt"
+            try:
+                err.write_text(LOG.read_text(encoding="utf-8")[-4000:], encoding="utf-8")
+                subprocess.run(["open", "-a", "TextEdit", str(err)], check=False)
+            except Exception:
+                pass
+            alert("CallPatch could not start. Check the log that opened in TextEdit.")
+            time.sleep(20)
+            cleanup()
+            return 1
+        time.sleep(1)
+
+    alert("CallPatch is taking too long to start. See ~/Library/Logs/CallPatch.log")
+    time.sleep(20)
+    cleanup()
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as e:
+        log(f"fatal: {e}")
+        alert(f"CallPatch crashed: {e}")
+        time.sleep(20)
+        raise SystemExit(1)

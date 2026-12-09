@@ -9,11 +9,13 @@
   <key>CFBundleIdentifier</key>
   <string>tv.myalpha.callpatch</string>
   <key>CFBundleVersion</key>
-  <string>2.1</string>
+  <string>2.2</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.1</string>
+  <string>2.2</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>CFBundleSignature</key>
+  <string>CPCH</string>
   <key>CFBundleExecutable</key>
   <string>CallPatch</string>
   <key>LSMinimumSystemVersion</key>
@@ -22,7 +24,11 @@
   <string>AppIcon</string>
   <key>CFBundleIconName</key>
   <string>AppIcon</string>
+  <key>LSUIElement</key>
+  <false/>
   <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>CFBundleAllowMixedLocalizations</key>
   <true/>
 </dict>
 </plist>
