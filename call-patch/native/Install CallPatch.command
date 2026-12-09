@@ -20,22 +20,51 @@ mkdir -p "$DEST_DIR"
 rm -rf "$DEST_APP"
 /usr/bin/ditto "CallPatch.app" "$DEST_APP"
 
-# Ensure launcher is executable + strip quarantine (fixes many -600 launch failures)
 /bin/chmod +x "$DEST_APP/Contents/MacOS/CallPatch"
 /bin/chmod +x "$DEST_APP/Contents/Resources/runtime/run.sh" 2>/dev/null || true
 /usr/bin/xattr -cr "$DEST_APP" 2>/dev/null || true
 
-# Refresh Launch Services so Finder shows it as an app (and picks up the icon)
+# Rebuild .icns with Apple's iconutil when available (Finder trusts this more)
+if command -v iconutil >/dev/null 2>&1 && [[ -d "$DEST_APP/Contents/Resources/AppIcon.iconset" ]]; then
+  echo "Building Finder/Dock icon…"
+  /usr/bin/iconutil -c icns "$DEST_APP/Contents/Resources/AppIcon.iconset" \
+    -o "$DEST_APP/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+fi
+
+# Force the custom icon onto the .app (fixes generic icon in Finder/Dock)
+ICON_PNG="$DEST_APP/Contents/Resources/AppIcon.png"
+if [[ ! -f "$ICON_PNG" && -f callpatch-icon.png ]]; then
+  cp -f callpatch-icon.png "$ICON_PNG"
+fi
+if [[ -f "$ICON_PNG" ]]; then
+  /usr/bin/python3 - <<PY || true
+import sys
+try:
+    from AppKit import NSImage, NSWorkspace
+except Exception as e:
+    print("AppKit icon set skipped:", e)
+    sys.exit(0)
+app = "$DEST_APP"
+img = NSImage.alloc().initWithContentsOfFile_("$ICON_PNG")
+if img is None:
+    print("Could not load icon PNG")
+    sys.exit(0)
+ok = NSWorkspace.sharedWorkspace().setIcon_forFile_options_(img, app, 0)
+print("setIcon:", bool(ok))
+PY
+fi
+
+# Refresh Launch Services + Finder icon cache hints
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 if [[ -x "$LSREGISTER" ]]; then
   "$LSREGISTER" -f "$DEST_APP" 2>/dev/null || true
 fi
+/usr/bin/touch "$DEST_APP"
+/usr/bin/killall Finder >/dev/null 2>&1 || true
 
 echo "Installed: $DEST_APP"
 echo "Starting CallPatch (this opens the browser UI)…"
 
-# Do NOT rely on `open App.app` — that caused error -600 on your Mac.
-# Launch the executable directly, then wait for the UI.
 "$DEST_APP/Contents/MacOS/CallPatch" >/dev/null 2>&1 &
 LAUNCH_PID=$!
 
@@ -46,7 +75,6 @@ for i in $(seq 1 90); do
     /usr/bin/open "http://127.0.0.1:8765/"
     break
   fi
-  # If launcher died early, stop waiting
   if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
     break
   fi
@@ -60,12 +88,12 @@ if [[ "$ok" -eq 1 ]]; then
 display dialog "CallPatch is running — the browser UI should be open.
 
 Do this once:
-1. Finder is showing CallPatch in Applications
-2. Drag CallPatch onto your Dock
+1. Finder is showing CallPatch (green CP icon) in Applications
+2. Drag that icon onto your Dock
 
 Next time: click the Dock icon only.
 
-If the icon looks generic, that’s OK — it still works. Right-click → Open the first time if macOS asks." buttons {"OK"} default button 1 with title "CallPatch ready"
+If macOS asks the first time: right-click → Open." buttons {"OK"} default button 1 with title "CallPatch ready"
 EOF
   echo
   echo "SUCCESS: UI at http://127.0.0.1:8765/"
@@ -80,7 +108,6 @@ Or open ~/Library/Logs/CallPatch.log" buttons {"OK"} default button 1 with title
 EOF
   echo
   echo "UI did not respond. See ~/Library/Logs/CallPatch.log"
-  echo "Fallback: open Start CallPatch.command"
   tail -40 "$HOME/Library/Logs/CallPatch.log" 2>/dev/null || true
 fi
 
