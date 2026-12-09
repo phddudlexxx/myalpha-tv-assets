@@ -1,73 +1,122 @@
 #!/bin/bash
-# Keep this process alive so the Dock icon does not flash and vanish.
-LOG="${HOME}/Library/Logs/CallPatch-launch.log"
-mkdir -p "${HOME}/Library/Logs" 2>/dev/null || true
-echo "---- $(/bin/date) ----" >>"$LOG"
+# Click the icon → CallPatch runs in the background. No Terminal. No Cursor.
+# This process stays alive so the Dock icon remains until you quit CallPatch.
 
-APP_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-NATIVE="$(cd "$APP_DIR/.." && pwd)"
-CMD="$NATIVE/Start CallPatch.command"
-LAUNCH="$APP_DIR/Contents/Resources/launch.sh"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export TK_SILENCE_DEPRECATION=1
+export HOME="${HOME:-/Users/$(/usr/bin/id -un)}"
 
-{
-  echo "APP_DIR=$APP_DIR"
-  echo "NATIVE=$NATIVE"
-  echo "CMD=$CMD"
-} >>"$LOG"
+LOG="$HOME/Library/Logs/CallPatch.log"
+PIDFILE="$HOME/Library/Logs/CallPatch.pid"
+mkdir -p "$HOME/Library/Logs"
 
-/bin/chmod +x "$0" "$LAUNCH" "$NATIVE/run.sh" "$CMD" 2>/dev/null || true
-/usr/bin/xattr -dr com.apple.quarantine "$APP_DIR" "$CMD" 2>/dev/null || true
+APP_CONTENTS="$(cd "$(dirname "$0")/.." && pwd)"
+APP_BUNDLE="$(cd "$APP_CONTENTS/.." && pwd)"
+RUNTIME="$APP_CONTENTS/Resources/runtime"
+
+# Dev fallback: app still inside the git checkout next to run.sh
+if [[ ! -f "$RUNTIME/run.sh" ]]; then
+  RUNTIME="$(cd "$APP_BUNDLE/.." && pwd)"
+fi
+
+exec >>"$LOG" 2>&1
+echo "---- $(/bin/date) ----"
+echo "bundle=$APP_BUNDLE"
+echo "runtime=$RUNTIME"
+
+notify() {
+  /usr/bin/osascript -e "display notification \"$1\" with title \"CallPatch\"" >/dev/null 2>&1 || true
+}
 
 alert() {
-  /usr/bin/osascript >/dev/null 2>>"$LOG" <<EOF
+  /usr/bin/osascript >/dev/null 2>&1 <<EOF || true
 display dialog "$1" buttons {"OK"} default button 1 with title "CallPatch"
 EOF
 }
 
-if [[ ! -f "$NATIVE/run.sh" ]]; then
-  alert "run.sh not found. Keep CallPatch.app inside call-patch/native and run git pull."
-  /bin/sleep 90
+server_up() {
+  /usr/bin/curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1
+}
+
+open_ui() {
+  /usr/bin/open "http://127.0.0.1:8765/"
+}
+
+cleanup() {
+  if [[ -n "${SERVER_PID:-}" ]]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+    # Kill python children of the run script too
+    pkill -P "$SERVER_PID" 2>/dev/null || true
+  fi
+  rm -f "$PIDFILE"
+}
+trap cleanup EXIT TERM INT HUP
+
+if [[ ! -f "$RUNTIME/run.sh" ]]; then
+  alert "CallPatch files are missing. Open Install CallPatch.command once from the call-patch/native folder after git pull."
+  /bin/sleep 30
   exit 1
 fi
 
-# Prefer the .command file — macOS opens it in Terminal without Automation hacks.
-if [[ -f "$CMD" ]]; then
-  echo "opening Start CallPatch.command" >>"$LOG"
-  /usr/bin/open "$CMD" >>"$LOG" 2>&1
-else
-  echo "fallback osascript launch.sh" >>"$LOG"
-  QLAUNCH="$(/usr/bin/osascript -e "quoted form of \"$LAUNCH\"" 2>>"$LOG")"
-  /usr/bin/osascript >>"$LOG" 2>&1 <<EOF
-tell application "Terminal"
-  activate
-  do script "bash $QLAUNCH"
-end tell
-EOF
+/bin/chmod +x "$RUNTIME/run.sh" 2>/dev/null || true
+/usr/bin/xattr -dr com.apple.quarantine "$APP_BUNDLE" 2>/dev/null || true
+
+# Already running → just show UI and keep Dock icon while it runs
+if server_up; then
+  open_ui
+  notify "CallPatch is ready"
+  while server_up; do /bin/sleep 3; done
+  exit 0
 fi
 
-# Poll for the server. This wait is what keeps the Dock icon present.
-ok=0
+cd "$RUNTIME" || {
+  alert "Could not open CallPatch runtime folder."
+  /bin/sleep 30
+  exit 1
+}
+
+# Missing tools → clear Mac-style message (no Terminal)
+if ! command -v python3 >/dev/null 2>&1; then
+  alert "Python 3 is required. Install it from python.org or with Homebrew, then click CallPatch again."
+  /bin/sleep 30
+  exit 1
+fi
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  alert "ffmpeg is required. Install with Homebrew (brew install ffmpeg), then click CallPatch again."
+  /bin/sleep 30
+  exit 1
+fi
+
+notify "Starting CallPatch…"
+
+# Start headless — output only to the log file
+./run.sh &
+SERVER_PID=$!
+echo "$SERVER_PID" >"$PIDFILE"
+echo "started pid=$SERVER_PID"
+
+# Wait until UI is up, or the process dies
 i=0
 while [[ "$i" -lt 180 ]]; do
-  if /usr/bin/curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1; then
-    ok=1
-    break
+  if server_up; then
+    open_ui
+    notify "CallPatch is ready — leave this Dock icon running"
+    # Stay alive in the Dock until the server stops or user quits the app
+    wait "$SERVER_PID" 2>/dev/null || true
+    exit 0
+  fi
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    wait "$SERVER_PID" 2>/dev/null || true
+    tail -30 "$LOG" >"$HOME/Library/Logs/CallPatch-last-error.txt" 2>/dev/null || true
+    /usr/bin/open -a TextEdit "$HOME/Library/Logs/CallPatch-last-error.txt" 2>/dev/null || true
+    alert "CallPatch could not start. The error log was opened in TextEdit. Fix the error, then click the icon again."
+    /bin/sleep 30
+    exit 1
   fi
   i=$((i + 1))
   /bin/sleep 1
 done
 
-if [[ "$ok" -eq 1 ]]; then
-  echo "server up after ${i}s" >>"$LOG"
-  /usr/bin/open "http://127.0.0.1:8765/"
-  while /usr/bin/curl -fsS "http://127.0.0.1:8765/api/status" >/dev/null 2>&1; do
-    /bin/sleep 3
-  done
-  echo "server stopped" >>"$LOG"
-  exit 0
-fi
-
-echo "timeout waiting for server" >>"$LOG"
-alert "No CallPatch UI yet. Check the Terminal window for errors (ffmpeg/python). Or double-click Start CallPatch.command. Log: ~/Library/Logs/CallPatch-launch.log"
-/bin/sleep 90
+alert "CallPatch is taking too long to start. See ~/Library/Logs/CallPatch.log"
+/bin/sleep 30
 exit 1

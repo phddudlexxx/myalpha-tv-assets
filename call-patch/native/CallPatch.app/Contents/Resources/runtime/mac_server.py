@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""
+CallPatch local server: browser UI + native sounddevice audio to BlackHole.
+
+Opens http://127.0.0.1:8765 — UI in your browser, audio through Core Audio.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from mac_mixer import Mixer, input_devices, output_devices
+
+HOST = "127.0.0.1"
+PORT = 8765
+WEB = Path(__file__).resolve().parent / "web"
+
+mixer = Mixer()
+_upload_dir = Path(tempfile.mkdtemp(prefix="callpatch-"))
+_lock = threading.Lock()
+
+
+def status_payload() -> dict:
+    running = mixer.running
+    playing = mixer.playing
+    muted = mixer.mic_muted
+    if not running:
+        text = "Session off"
+    elif playing and muted:
+        text = "Playing into call · mic muted"
+    elif playing:
+        text = "Playing into call · mic open"
+    elif muted:
+        text = "Session live · mic muted"
+    else:
+        text = "Session live · mic open"
+    return {
+        "running": running,
+        "playing": playing,
+        "mic_muted": muted,
+        "file_name": mixer.music_name or None,
+        "position": mixer.position_sec,
+        "duration": mixer.duration_sec,
+        "status_text": text,
+        "music_gain": mixer.music_gain,
+        "monitor_enabled": mixer.monitor_enabled,
+        "monitor_id": mixer.monitor_id,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt: str, *args) -> None:  # quieter
+        if args and str(args[0]).startswith("GET /api/status"):
+            return
+        super().log_message(fmt, *args)
+
+    def _json(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _bytes(self, code: int, data: bytes, content_type: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        if not raw:
+            return {}
+        return json.loads(raw.decode())
+
+    def do_GET(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        if path == "/api/status":
+            self._json(200, status_payload())
+            return
+        if path == "/api/devices":
+            self._json(
+                200,
+                {
+                    "inputs": [{"id": i, "name": n} for i, n in input_devices()],
+                    "outputs": [{"id": i, "name": n} for i, n in output_devices()],
+                },
+            )
+            return
+
+        rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        file_path = (WEB / rel).resolve()
+        if not str(file_path).startswith(str(WEB.resolve())) or not file_path.is_file():
+            self._json(404, {"error": "Not found"})
+            return
+        data = file_path.read_bytes()
+        ctype = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+        }.get(file_path.suffix, "application/octet-stream")
+        self._bytes(200, data, ctype)
+
+    def do_POST(self) -> None:  # noqa: N802
+        path = urlparse(self.path).path
+        try:
+            if path == "/api/session/start":
+                body = self._read_json()
+                mic_id = int(body["mic_id"])
+                out_id = int(body["out_id"])
+                monitor_id = body.get("monitor_id")
+                monitor_id_i = int(monitor_id) if monitor_id is not None and monitor_id != "" else None
+                monitor_enabled = bool(body.get("monitor_enabled", True))
+                # Reject BlackHole as mic by name if possible
+                for i, name in input_devices():
+                    if i == mic_id and "blackhole" in name.lower():
+                        raise RuntimeError("Microphone cannot be BlackHole. Choose MacBook Pro Microphone.")
+                with _lock:
+                    mixer.start(
+                        mic_id,
+                        out_id,
+                        monitor_id=monitor_id_i,
+                        monitor_enabled=monitor_enabled,
+                    )
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/monitor/toggle":
+                with _lock:
+                    mixer.set_monitor_enabled(not mixer.monitor_enabled)
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/session/stop":
+                with _lock:
+                    mixer.stop()
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/play/toggle":
+                with _lock:
+                    if mixer.playing:
+                        mixer.pause()
+                    else:
+                        mixer.play()
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/play/stop":
+                with _lock:
+                    mixer.pause()
+                    mixer.music_pos = 0
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/mic/toggle":
+                with _lock:
+                    mixer.set_mic_muted(not mixer.mic_muted)
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/music-gain":
+                body = self._read_json()
+                mixer.music_gain = float(body.get("value", 0.85))
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/seek":
+                body = self._read_json()
+                sec = float(body.get("seconds", 0))
+                with _lock:
+                    if mixer.music is not None:
+                        mixer.music_pos = int(max(0, sec) * 48000)
+                self._json(200, status_payload())
+                return
+
+            if path == "/api/file":
+                content_type = self.headers.get("Content-Type", "")
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                if "multipart/form-data" not in content_type:
+                    raise RuntimeError("Expected multipart file upload")
+                boundary = content_type.split("boundary=")[-1].strip().encode()
+                saved: Path | None = None
+                for part in raw.split(b"--" + boundary):
+                    if b"filename=" not in part:
+                        continue
+                    if part.startswith(b"\r\n"):
+                        part = part[2:]
+                    header, sep, data = part.partition(b"\r\n\r\n")
+                    if not sep:
+                        continue
+                    if data.endswith(b"\r\n"):
+                        data = data[:-2]
+                    if data.endswith(b"--"):
+                        data = data[:-2]
+                    hdr = header.decode(errors="ignore")
+                    name = "upload.bin"
+                    for token in hdr.replace(";", "\n").splitlines():
+                        token = token.strip()
+                        if token.lower().startswith("filename="):
+                            name = token.split("=", 1)[1].strip().strip('"') or name
+                    dest = _upload_dir / Path(name).name
+                    dest.write_bytes(data)
+                    saved = dest
+                    break
+                if saved is None:
+                    raise RuntimeError("No file in upload")
+                with _lock:
+                    mixer.load_music(saved)
+                self._json(200, status_payload())
+                return
+
+            self._json(404, {"error": "Unknown endpoint"})
+        except Exception as e:
+            self._json(400, {"error": str(e)})
+
+
+def main() -> None:
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    url = f"http://{HOST}:{PORT}/"
+    print(f"CallPatch UI: {url}")
+    print("Running in the background. Quit the CallPatch Dock icon to stop.\n")
+    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        mixer.stop()
+        shutil.rmtree(_upload_dir, ignore_errors=True)
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

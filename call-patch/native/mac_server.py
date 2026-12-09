@@ -231,8 +231,7 @@ def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     url = f"http://{HOST}:{PORT}/"
     print(f"CallPatch UI: {url}")
-    print("Leave this Terminal open during your meeting.")
-    print("Audio uses native Mac drivers (BlackHole). Close Terminal to stop.\n")
+    print("Running in the background. Quit the CallPatch Dock icon to stop.\n")
     threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
