@@ -75,9 +75,9 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
           </ol>
 
           <aside className="callout">
-            VLC works the same way: set Mac Sound Output to the Multi-Output Device, play in VLC,
-            keep CallPatch running for your mic into that same output path — or point VLC at
-            BlackHole only if you do not need to hear it locally.
+            If BlackHole’s Sound → Input meter moves but WhatsApp is silent, CallPatch is fine —
+            WhatsApp is not using BlackHole. Quit WhatsApp completely and reopen after setting Input
+            to BlackHole. Or use WhatsApp Web and choose BlackHole as the microphone in the call.
           </aside>
         </div>
 

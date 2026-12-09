@@ -533,12 +533,19 @@ export default function App() {
               button again to unmute before expecting your voice on the call.
             </p>
           )}
-          {state.running && !state.micMuted && state.micLevel < 0.04 && (
+          {state.running && !state.micMuted && !state.musicPlaying && state.micLevel < 0.04 && (
             <p className="warn">
-              Mic looks silent. Check: System Settings → Privacy &amp; Security → Microphone (browser
-              allowed). Then Sound → Input → select MacBook Pro Microphone briefly, raise Input
-              volume, talk to confirm the meter moves, switch Input back to BlackHole, End session,
-              Start session again.
+              Mic looks silent while you’re not playing music. Talk closer to the MacBook mic, or raise
+              Input volume under Sound → Input → MacBook Pro Microphone (then switch Input back to
+              BlackHole).
+            </p>
+          )}
+          {state.running && state.musicPlaying && (
+            <p className="ok">
+              If Sound → Input (BlackHole) is moving but WhatsApp is still silent: fully quit WhatsApp
+              (WhatsApp → Quit), reopen it, start a new call, and in the call window open mic/device
+              settings if shown. WhatsApp Desktop often ignores BlackHole until relaunched. WhatsApp
+              Web can also pick BlackHole as the mic in the call.
             </p>
           )}
           {info && <p className="status status--live">{info}</p>}

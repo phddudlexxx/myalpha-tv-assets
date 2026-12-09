@@ -26,6 +26,16 @@ Browsers often fail to send audio straight into BlackHole. This path works:
 
 CallPatch plays the mic+music mix to the Mac’s system output. The Multi-Output Device copies that sound to BlackHole. WhatsApp uses BlackHole as its microphone, so the meeting hears the mix.
 
+## BlackHole meter moves, but WhatsApp is silent
+
+CallPatch is working. WhatsApp Desktop is not reading BlackHole.
+
+1. Confirm Sound → Input = BlackHole and the meter moves while CallPatch plays
+2. **WhatsApp → Quit WhatsApp** (fully), open it again
+3. Start a **new** call (don’t rely on an old call window)
+4. If the call UI has a mic/device control, select BlackHole or System Setting
+5. Fallback: use **WhatsApp Web** in the browser → in the call, pick microphone = BlackHole 2ch
+
 ## Notes
 
 - Never set CallPatch’s microphone to BlackHole.
