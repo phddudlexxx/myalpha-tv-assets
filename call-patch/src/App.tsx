@@ -530,10 +530,9 @@ export default function App() {
           )}
           {state.running && state.musicPlaying && (
             <p className="ok">
-              If Sound → Input (BlackHole) moves but WhatsApp is silent: prove with QuickTime → New
-              Audio Recording → BlackHole. On Web, set mic during the call via More (⋯). WhatsApp
-              noise cancellation often strips music — Chrome “Original Sound” extension, or Zoom
-              with Original Sound for musicians.
+              Confirmed path: WhatsApp Web in Chrome + Original Sound (NS off) + BlackHole mic
+              during the call (More ⋯). If silent: QuickTime → BlackHole to prove CallPatch, then
+              rejoin after toggling Original Sound / mic.
             </p>
           )}
           {info && <p className="status status--live">{info}</p>}

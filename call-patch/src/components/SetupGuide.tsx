@@ -75,10 +75,9 @@ export function SetupGuide({ open, onClose, blackHoleFound }: Props) {
           </ol>
 
           <aside className="callout">
-            If BlackHole’s Sound → Input meter moves but WhatsApp is silent: prove the pipe with
-            QuickTime (New Audio Recording → BlackHole). On WhatsApp Web, set mic during the call
-            via More (⋯). WhatsApp noise cancellation often strips music — try Chrome’s “Original
-            Sound” extension, or use Zoom with Original Sound for musicians.
+            Confirmed path: WhatsApp Web in Chrome + Original Sound (noise suppression off) + mic
+            = BlackHole during the call (More ⋯). If silent, QuickTime → BlackHole proves CallPatch;
+            then re-check mic and Original Sound, or use Zoom with Original Sound for musicians.
           </aside>
         </div>
 
