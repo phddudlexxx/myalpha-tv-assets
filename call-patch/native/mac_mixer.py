@@ -134,25 +134,38 @@ class Mixer:
             self.playing = False
 
     def _callback(self, indata, outdata, frames, time_info, status):  # noqa: ANN001
-        mic = indata.copy() if indata is not None else np.zeros((frames, CHANNELS), np.float32)
-        if mic.shape[1] == 1:
-            mic = np.repeat(mic, CHANNELS, axis=1)
-        elif mic.shape[1] > CHANNELS:
-            mic = mic[:, :CHANNELS]
+        out_ch = outdata.shape[1]
+
+        if indata is None:
+            mic = np.zeros((frames, out_ch), np.float32)
+        else:
+            mic = indata.copy()
+            if mic.shape[1] == 1 and out_ch > 1:
+                mic = np.repeat(mic, out_ch, axis=1)
+            elif mic.shape[1] > out_ch:
+                mic = mic[:, :out_ch]
+            elif mic.shape[1] < out_ch:
+                pad = np.zeros((frames, out_ch - mic.shape[1]), np.float32)
+                mic = np.concatenate([mic, pad], axis=1)
 
         if self.mic_muted:
             mic *= 0.0
         else:
             mic *= self.mic_gain
 
-        music = np.zeros((frames, CHANNELS), np.float32)
+        music = np.zeros((frames, out_ch), np.float32)
         with self._lock:
             if self.playing and self.music is not None:
                 end = self.music_pos + frames
                 chunk = self.music[self.music_pos : end]
                 n = len(chunk)
                 if n > 0:
-                    music[:n] = chunk
+                    if chunk.shape[1] == out_ch:
+                        music[:n] = chunk
+                    elif chunk.shape[1] == 1:
+                        music[:n] = np.repeat(chunk, out_ch, axis=1)
+                    else:
+                        music[:n, : min(out_ch, chunk.shape[1])] = chunk[:, :out_ch]
                 self.music_pos = end
                 if self.music_pos >= len(self.music):
                     self.playing = False
@@ -170,10 +183,18 @@ class Mixer:
         self.stop()
         self.mic_id = mic_id
         self.out_id = out_id
+
+        # MacBook mic is often mono (1 in); BlackHole is stereo (2 out).
+        # Request matching channel counts or PortAudio returns -9998.
+        in_info = sd.query_devices(mic_id)
+        out_info = sd.query_devices(out_id)
+        in_ch = max(1, min(CHANNELS, int(in_info["max_input_channels"])))
+        out_ch = max(1, min(CHANNELS, int(out_info["max_output_channels"])))
+
         self._stream = sd.Stream(
             device=(self.mic_id, self.out_id),
             samplerate=SAMPLE_RATE,
-            channels=CHANNELS,
+            channels=(in_ch, out_ch),
             dtype="float32",
             blocksize=BLOCK,
             callback=self._callback,
