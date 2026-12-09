@@ -9,7 +9,8 @@ echo "Installing CallPatch…"
 chmod +x sync-app-runtime.sh run.sh \
   CallPatch.app/Contents/MacOS/CallPatch \
   "Install CallPatch.command" \
-  "Start CallPatch.command" 2>/dev/null || true
+  "Start CallPatch.command" \
+  "Stop CallPatch.command" 2>/dev/null || true
 
 ./sync-app-runtime.sh
 
@@ -63,6 +64,18 @@ fi
 /usr/bin/killall Finder >/dev/null 2>&1 || true
 
 echo "Installed: $DEST_APP"
+
+# Stop any previous CallPatch on port 8765 before relaunching
+if curl -fsS -X POST "http://127.0.0.1:8765/api/shutdown" >/dev/null 2>&1; then
+  sleep 1
+fi
+OLD_PIDS="$(lsof -tiTCP:8765 -sTCP:LISTEN 2>/dev/null || true)"
+if [[ -n "${OLD_PIDS}" ]]; then
+  echo "Stopping old CallPatch (pid ${OLD_PIDS})…"
+  kill ${OLD_PIDS} 2>/dev/null || true
+  sleep 1
+fi
+
 echo "Starting CallPatch (this opens the browser UI)…"
 
 "$DEST_APP/Contents/MacOS/CallPatch" >/dev/null 2>&1 &

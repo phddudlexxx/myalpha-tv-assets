@@ -159,6 +159,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, status_payload())
                 return
 
+            if path == "/api/shutdown":
+                with _lock:
+                    mixer.stop()
+                self._json(200, {"ok": True, "status_text": "Shutting down"})
+                # Stop HTTP after the response is sent
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+
             if path == "/api/play/toggle":
                 with _lock:
                     if mixer.playing:
