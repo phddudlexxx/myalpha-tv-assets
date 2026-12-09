@@ -92,7 +92,14 @@ export default function App() {
     const [ins, outs] = await Promise.all([AudioEngine.listInputs(), AudioEngine.listOutputs()])
     setInputs(ins)
     setOutputs(outs)
-    setMicId((prev) => prev || ins[0]?.deviceId || '')
+    setMicId((prev) => {
+      const stillOk =
+        prev &&
+        ins.some((d) => d.deviceId === prev && !looksLikeVirtualCable(d.label))
+      if (stillOk) return prev
+      const realMic = ins.find((d) => !looksLikeVirtualCable(d.label))
+      return realMic?.deviceId || ''
+    })
     setOutId((prev) => {
       if (prev) {
         const stillThere = outs.some((d) => d.deviceId === prev)
@@ -115,6 +122,19 @@ export default function App() {
     const engine = engineRef.current
     if (!engine) return
     setError(null)
+
+    const micLabel = inputs.find((d) => d.deviceId === micId)?.label || ''
+    if (!micId || looksLikeVirtualCable(micLabel)) {
+      setError(
+        'Your microphone must be MacBook Pro Microphone (or a headset) — not BlackHole. BlackHole is only for Call output.',
+      )
+      return
+    }
+    if (micId && outId && micId === outId) {
+      setError('Mic and call output cannot be the same device. That creates a feedback loop.')
+      return
+    }
+
     setBusy(true)
     try {
       await engine.start({
@@ -195,8 +215,12 @@ export default function App() {
   }
 
   const selectedOut = outputs.find((d) => d.deviceId === outId)
+  const selectedMic = inputs.find((d) => d.deviceId === micId)
   const blackHoleFound = outputs.some((d) => looksLikeBlackHole(d.label))
   const blackHoleSelected = selectedOut ? looksLikeBlackHole(selectedOut.label) : false
+  const micIsVirtual = selectedMic ? looksLikeVirtualCable(selectedMic.label) : false
+  const realMics = inputs.filter((d) => !looksLikeVirtualCable(d.label))
+  const virtualMics = inputs.filter((d) => looksLikeVirtualCable(d.label))
 
   return (
     <div className="app">
@@ -253,16 +277,33 @@ export default function App() {
           </p>
 
           <label className="field">
-            <span>Your microphone</span>
-            <select value={micId} onChange={(e) => setMicId(e.target.value)} disabled={state.running}>
-              {inputs.length === 0 && <option value="">No microphones found</option>}
-              {inputs.map((d) => (
+            <span>Your microphone (real mic only)</span>
+            <select
+              value={micId}
+              onChange={(e) => setMicId(e.target.value)}
+              disabled={state.running}
+            >
+              {realMics.length === 0 && <option value="">No real microphones found</option>}
+              {realMics.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
                   {d.label}
                 </option>
               ))}
+              {virtualMics.map((d) => (
+                <option key={d.deviceId} value={d.deviceId} disabled>
+                  {d.label} · do not use as mic
+                </option>
+              ))}
             </select>
           </label>
+
+          {micIsVirtual && (
+            <p className="warn">
+              Stop — microphone is still BlackHole. Change it to MacBook Pro Microphone, End
+              session, then Start session again. Mute and music will not work on WhatsApp until you
+              fix this.
+            </p>
+          )}
 
           <label className="field">
             <span>Call output (BlackHole)</span>
