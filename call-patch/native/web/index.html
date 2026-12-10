@@ -33,15 +33,21 @@
             >
             → noise suppression + echo cancellation <strong>off</strong>
           </li>
-          <li>Mac Sound → Input = <strong>BlackHole 2ch</strong></li>
-          <li>In the WhatsApp call: More (⋯) → Microphone → <strong>BlackHole 2ch</strong></li>
+          <li>
+            Mac Sound → <strong>Input = BlackHole 2ch</strong> (leave it there — that is correct). Output may
+            switch to your earphones; that is fine.
+          </li>
+          <li>
+            In the WhatsApp call: More (⋯) → Microphone → <strong>BlackHole 2ch</strong> — if this is wrong,
+            CallPatch mute will not work and they will always hear your real mic.
+          </li>
         </ol>
       </section>
 
       <section class="panel">
         <h2>1. Devices</h2>
         <label>
-          Your microphone (what you speak on)
+          Your microphone (MacBook or Bluetooth earphones)
           <select id="mic"></select>
         </label>
         <label>
@@ -49,19 +55,20 @@
           <select id="out"></select>
         </label>
         <label>
-          Listen on (earphones / speakers — what you hear)
+          Listen on (your earphones / speakers)
           <select id="monitor"></select>
         </label>
         <p class="tip">
-          Use MacBook Mic <em>or</em> Bluetooth earphones as your mic. Listen on should be your
-          earphones so you hear the same mix as the call. Connect earphones first, then Refresh.
+          Put Powerbeats on first → click <strong>Refresh devices</strong> → set mic + listen to the
+          Powerbeats, keep call output on BlackHole → Start session. Music always goes to the call; listen
+          is only so you hear the same mix.
         </p>
         <div class="row">
           <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
           <button id="sessionBtn" class="btn primary" type="button">Start session</button>
-          <button id="monitorBtn" class="btn" type="button" disabled>Hear what they hear</button>
+          <button id="monitorBtn" class="btn" type="button" disabled>Listen on earphones</button>
         </div>
-        <p class="meter-label">Your mic level</p>
+        <p class="meter-label">Your mic level (moves when you talk, even if muted)</p>
         <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>
       </section>
 
@@ -83,6 +90,10 @@
           <button id="stopBtn" class="btn" type="button" disabled>Stop</button>
           <button id="muteBtn" class="btn live" type="button" disabled>Mute my mic</button>
         </div>
+        <p id="muteHint" class="tip" hidden>
+          Mic is muted in CallPatch → BlackHole. If they still hear you, WhatsApp’s mic is not BlackHole —
+          change it in the call More (⋯) menu.
+        </p>
 
         <label>
           Mic loudness
@@ -98,6 +109,9 @@
           Mute in CallPatch (not WhatsApp) when you want silence from yourself while music keeps
           playing. Unmute to talk over the content.
         </p>
+        <div class="row">
+          <button id="quitBtn" class="btn danger" type="button">Quit CallPatch</button>
+        </div>
       </section>
     </main>
     <script src="/app.js"></script>

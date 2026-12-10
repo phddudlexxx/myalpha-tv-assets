@@ -65,16 +65,34 @@ fi
 
 echo "Installed: $DEST_APP"
 
+# Keep a Stop helper next to the app for easy quit/update
+cp -f "Stop CallPatch.command" "$DEST_DIR/Stop CallPatch.command"
+chmod +x "$DEST_DIR/Stop CallPatch.command"
+/usr/bin/xattr -cr "$DEST_DIR/Stop CallPatch.command" 2>/dev/null || true
+
 # Stop any previous CallPatch on port 8765 before relaunching
-if curl -fsS -X POST "http://127.0.0.1:8765/api/shutdown" >/dev/null 2>&1; then
-  sleep 1
-fi
+echo "Stopping any old CallPatch…"
+curl -fsS -m 2 -X POST "http://127.0.0.1:8765/api/shutdown" >/dev/null 2>&1 || true
+sleep 1
 OLD_PIDS="$(lsof -tiTCP:8765 -sTCP:LISTEN 2>/dev/null || true)"
 if [[ -n "${OLD_PIDS}" ]]; then
-  echo "Stopping old CallPatch (pid ${OLD_PIDS})…"
+  echo "Killing port 8765: ${OLD_PIDS}"
   kill ${OLD_PIDS} 2>/dev/null || true
   sleep 1
+  kill -9 ${OLD_PIDS} 2>/dev/null || true
 fi
+if [[ -f "$HOME/Library/Logs/CallPatch.pid" ]]; then
+  OLD_LAUNCH="$(tr -d '[:space:]' < "$HOME/Library/Logs/CallPatch.pid" || true)"
+  if [[ -n "${OLD_LAUNCH}" ]]; then
+    kill -TERM "-${OLD_LAUNCH}" 2>/dev/null || kill -TERM "${OLD_LAUNCH}" 2>/dev/null || true
+    sleep 1
+    kill -9 "-${OLD_LAUNCH}" 2>/dev/null || kill -9 "${OLD_LAUNCH}" 2>/dev/null || true
+  fi
+  rm -f "$HOME/Library/Logs/CallPatch.pid"
+fi
+pkill -f "CallPatch.app/Contents/MacOS/CallPatch" 2>/dev/null || true
+pkill -f "CallPatch.app/Contents/Resources/runtime/mac_server.py" 2>/dev/null || true
+sleep 1
 
 echo "Starting CallPatch (this opens the browser UI)…"
 
@@ -111,6 +129,7 @@ EOF
   echo
   echo "SUCCESS: UI at http://127.0.0.1:8765/"
   echo "Drag ~/Applications/CallPatch.app to your Dock once."
+  echo "To stop later: open ~/Applications/Stop CallPatch.command  (or Quit in the UI)"
 else
   /usr/bin/osascript >/dev/null 2>&1 <<'EOF' || true
 display dialog "CallPatch was installed but the UI did not come up yet.

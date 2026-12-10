@@ -8,9 +8,11 @@ Opens http://127.0.0.1:8765 — UI in your browser, audio through Core Audio.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,7 +36,7 @@ def status_payload() -> dict:
     if not running:
         text = "Session off"
     elif playing and muted:
-        text = "Playing into call · mic muted"
+        text = "Playing into call · mic muted (music only to WhatsApp)"
     elif playing:
         text = "Playing into call · mic open (talk over content)"
     elif muted:
@@ -58,6 +60,24 @@ def status_payload() -> dict:
         "monitor_id": mixer.monitor_id,
         "monitor_warning": mixer.monitor_warning or None,
         "mode": mixer.mode,
+    }
+
+
+def list_devices(*, refresh: bool = False) -> dict:
+    """Return inputs/outputs. refresh=True re-inits PortAudio (sees new Bluetooth)."""
+    ended_session = False
+    if refresh and mixer.running:
+        # Indexes shift when Bluetooth joins — end session so the user can re-pick devices
+        mixer.stop()
+        ended_session = True
+    # One PortAudio re-init is enough for both lists
+    inputs = input_devices(refresh=refresh)
+    outputs = output_devices(refresh=False)
+    return {
+        "inputs": [{"id": i, "name": n} for i, n in inputs],
+        "outputs": [{"id": i, "name": n} for i, n in outputs],
+        "session_running": mixer.running,
+        "ended_session": ended_session,
     }
 
 
@@ -96,13 +116,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, status_payload())
             return
         if path == "/api/devices":
-            self._json(
-                200,
-                {
-                    "inputs": [{"id": i, "name": n} for i, n in input_devices()],
-                    "outputs": [{"id": i, "name": n} for i, n in output_devices()],
-                },
-            )
+            from urllib.parse import parse_qs
+
+            qs = parse_qs(urlparse(self.path).query)
+            refresh = (qs.get("refresh") or ["0"])[0] in ("1", "true", "yes")
+            with _lock:
+                self._json(200, list_devices(refresh=refresh))
             return
 
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
@@ -163,8 +182,17 @@ class Handler(BaseHTTPRequestHandler):
                 with _lock:
                     mixer.stop()
                 self._json(200, {"ok": True, "status_text": "Shutting down"})
-                # Stop HTTP after the response is sent
-                threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+                def _die() -> None:
+                    time.sleep(0.15)
+                    try:
+                        self.server.shutdown()
+                    except Exception:
+                        pass
+                    # Ensure the process exits even if serve_forever hangs
+                    os._exit(0)
+
+                threading.Thread(target=_die, daemon=True).start()
                 return
 
             if path == "/api/play/toggle":

@@ -31,7 +31,22 @@ CHANNELS = 2
 BLOCK = 1024
 
 
-def input_devices() -> list[tuple[int, str]]:
+def refresh_portaudio() -> None:
+    """Force Core Audio re-scan so newly connected Bluetooth devices appear."""
+    try:
+        sd._terminate()  # noqa: SLF001 — PortAudio caches devices until re-init
+    except Exception:
+        pass
+    try:
+        sd._initialize()  # noqa: SLF001
+    except Exception:
+        # Older sounddevice still works with query_devices after terminate failure
+        pass
+
+
+def input_devices(*, refresh: bool = False) -> list[tuple[int, str]]:
+    if refresh:
+        refresh_portaudio()
     out: list[tuple[int, str]] = []
     for i, d in enumerate(sd.query_devices()):
         if d["max_input_channels"] >= 1:
@@ -39,7 +54,9 @@ def input_devices() -> list[tuple[int, str]]:
     return out
 
 
-def output_devices() -> list[tuple[int, str]]:
+def output_devices(*, refresh: bool = False) -> list[tuple[int, str]]:
+    if refresh:
+        refresh_portaudio()
     out: list[tuple[int, str]] = []
     for i, d in enumerate(sd.query_devices()):
         if d["max_output_channels"] >= 1:
@@ -74,8 +91,10 @@ def looks_like_bluetooth(name: str) -> bool:
         "sony",
         "jabra",
         "beats",
+        "powerbeats",
         "galaxy",
         "headphones",
+        "earphone",
     )
     return any(k in l for k in keys)
 
@@ -232,12 +251,15 @@ class Mixer:
 
     def _mix(self, mic: np.ndarray, frames: int, out_ch: int) -> np.ndarray:
         mic = _match_channels(mic, out_ch)
-        if self.mic_muted:
-            mic = mic * 0.0
+        # Meter shows real speech even while muted, so you can confirm mute is gating
+        self._update_mic_level(mic)
+        muted = self.mic_muted
+        if muted:
+            mic = np.zeros((frames, out_ch), dtype=np.float32)
         else:
             mic = mic * self.mic_gain
-        self._update_mic_level(mic)
         music = self._music_chunk(frames, out_ch)
+        # Music always goes to BlackHole (call). Monitor is a local copy only.
         mix = (mic + music) * self.master_gain
         np.clip(mix, -1.0, 1.0, out=mix)
         if self.monitor_enabled and self._monitor is not None:
@@ -425,8 +447,12 @@ class Mixer:
                 detail = f" Duplex also failed: {duplex_err}" if duplex_err else ""
                 raise RuntimeError(f"Could not start audio.{detail} ({e})") from e
 
-        if want_monitor and monitor_id is not None:
+        # Open listen device whenever chosen. Music always goes to BlackHole regardless.
+        if monitor_id is not None:
             self._start_monitor(monitor_id)
+            if not want_monitor:
+                self.monitor_enabled = False
+                self._mon_q.clear()
         else:
             self.monitor_enabled = False
 
@@ -448,23 +474,19 @@ class Mixer:
         self.mode = "off"
 
     def set_monitor_enabled(self, enabled: bool) -> None:
+        """Toggle local listen without tearing down the BlackHole mix."""
         enabled = bool(enabled)
         if not self.running:
             self.monitor_enabled = enabled
             return
-        mic_id, out_id, mon_id = self.mic_id, self.out_id, self.monitor_id
-        was_playing = self.playing
-        pos = self.music_pos
-        gain = self.mic_gain
-        music_gain = self.music_gain
-        muted = self.mic_muted
-        self.start(mic_id, out_id, monitor_id=mon_id, monitor_enabled=enabled)
-        self.mic_gain = gain
-        self.music_gain = music_gain
-        self.mic_muted = muted
-        with self._lock:
-            self.music_pos = pos
-        self.playing = was_playing
+        if enabled:
+            if self._monitor is None and self.monitor_id is not None:
+                self._start_monitor(self.monitor_id)
+            else:
+                self.monitor_enabled = True
+        else:
+            self.monitor_enabled = False
+            self._mon_q.clear()
 
     def play(self) -> None:
         if self.music is None:
