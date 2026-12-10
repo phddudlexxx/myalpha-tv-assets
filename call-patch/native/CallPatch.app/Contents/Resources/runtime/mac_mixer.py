@@ -218,25 +218,31 @@ def set_system_default_input_blackhole(*, open_ui: bool = False) -> str:
 
 
 def open_chrome_microphone_settings() -> str:
-    """Open Chrome’s microphone settings page for picking BlackHole."""
-    # chrome:// URLs must be opened by Chrome itself
+    """Open Chrome mic pages — WhatsApp keeps its OWN mic, separate from the global default."""
+    # Site-specific settings override chrome://settings/content/microphone
+    urls = (
+        "chrome://settings/content/siteDetails?site=https%3A%2F%2Fweb.whatsapp.com",
+        "chrome://settings/content/microphone",
+        "https://web.whatsapp.com",
+    )
     for app in ("Google Chrome", "Chrome"):
-        try:
-            subprocess.run(
-                ["open", "-a", app, "chrome://settings/content/microphone"],
-                check=True,
-                capture_output=True,
-            )
+        opened = False
+        for url in urls[:2]:
+            try:
+                subprocess.run(["open", "-a", app, url], check=True, capture_output=True)
+                opened = True
+            except subprocess.CalledProcessError:
+                continue
+        if opened:
             return (
-                "Opened Chrome → Microphone settings. Set default mic to BlackHole 2ch, "
-                "then reload web.whatsapp.com."
+                "Opened WhatsApp’s Chrome site settings + global mic page. "
+                "On the WhatsApp site page: Microphone → BlackHole 2ch (or Reset permissions). "
+                "Global default alone is not enough — WhatsApp remembers MacBook/Powerbeats."
             )
-        except subprocess.CalledProcessError:
-            continue
     subprocess.run(["open", "https://web.whatsapp.com"], check=False, capture_output=True)
     return (
-        "Open Chrome → Settings → Privacy and security → Site settings → Microphone → "
-        "choose BlackHole 2ch, then reload WhatsApp Web."
+        "On web.whatsapp.com click the tune/lock icon → Microphone → choose BlackHole 2ch "
+        "(arrow beside Microphone). Then reload and rejoin the call."
     )
 
 

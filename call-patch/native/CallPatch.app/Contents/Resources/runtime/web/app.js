@@ -372,7 +372,7 @@ playBtn.addEventListener('click', async () => {
   try {
     if (!waConfirm?.checked) {
       alert(
-        'WhatsApp Web has no mic picker.\n\nSet Chrome → Microphone → BlackHole 2ch, set Mac Sound Input → BlackHole, reload WhatsApp, then tick the checkbox.',
+        'Chrome’s global mic default is not enough.\n\nOn the WhatsApp tab: tune/lock icon → Microphone → BlackHole 2ch (or Reset permissions), reload, start a NEW call, then tick the checkbox.',
       )
       waBanner?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
