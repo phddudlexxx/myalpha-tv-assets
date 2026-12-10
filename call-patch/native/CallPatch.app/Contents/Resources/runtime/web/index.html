@@ -19,29 +19,30 @@
         <p class="tag">Play into WhatsApp · hear the mix · mute yourself · talk over the track.</p>
       </header>
 
-      <section class="panel checklist warn">
-        <h2>If they hear your voice but not the music</h2>
+      <section class="panel checklist warn" id="waBanner">
+        <h2>WhatsApp must use BlackHole — or mute/music will fail</h2>
         <p class="tip">
-          WhatsApp is using your real mic (MacBook / Powerbeats), not BlackHole. CallPatch mute and
-          music only work when WhatsApp’s microphone is <strong>BlackHole 2ch</strong>.
+          If they hear your real voice while CallPatch is muted, WhatsApp is still on MacBook /
+          Powerbeats. CallPatch cannot override that — you must change it in the call.
         </p>
         <ol>
-          <li>WhatsApp Web in <strong>Chrome</strong> + Original Sound (NS / EC off)</li>
-          <li>Start CallPatch session → click <strong>Test BlackHole beep</strong></li>
+          <li>Join the WhatsApp Web call in <strong>Chrome</strong></li>
+          <li>Click <strong>More (⋯)</strong> on the call → <strong>Microphone</strong></li>
+          <li>Choose <strong>BlackHole 2ch</strong> (not Powerbeats, not MacBook)</li>
           <li>
-            Mac Sound → Input → <strong>BlackHole 2ch</strong> — the input meter must jump during the beep
-          </li>
-          <li>
-            In the live call: More (⋯) → Microphone → <strong>BlackHole 2ch</strong> (do this again after
-            connecting Powerbeats — Chrome often switches back)
+            Do this <strong>again after Powerbeats connect</strong> — Chrome often switches the mic back
           </li>
         </ol>
+        <label class="confirm">
+          <input id="waConfirm" type="checkbox" />
+          I set WhatsApp’s call mic to BlackHole 2ch
+        </label>
       </section>
 
       <section class="panel">
         <h2>1. Devices</h2>
         <label>
-          Your microphone (MacBook is most reliable; Powerbeats OK)
+          Your microphone (MacBook recommended; Powerbeats for listen)
           <select id="mic"></select>
         </label>
         <label>
@@ -52,10 +53,6 @@
           Listen on (your earphones / speakers)
           <select id="monitor"></select>
         </label>
-        <p class="tip">
-          Refresh after putting earphones on. Keep call output on BlackHole. Use Listen on for
-          Powerbeats so you hear the mix locally.
-        </p>
         <div class="row">
           <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
           <button id="sessionBtn" class="btn primary" type="button">Start session</button>
@@ -65,10 +62,17 @@
           <button id="testToneBtn" class="btn secondary" type="button" disabled>Test BlackHole beep</button>
           <button id="soundBtn" class="btn" type="button">Open Sound settings</button>
         </div>
-        <p class="meter-label">Your mic level (moves when you talk, even if muted)</p>
+
+        <p class="meter-label" id="micMeterLabel">Mic picked up (your hardware)</p>
         <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>
-        <p class="meter-label">Sending to BlackHole / WhatsApp</p>
+        <p class="meter-label">Mic sent into BlackHole (drops when muted)</p>
+        <div class="meter" aria-hidden="true"><div id="micSentMeter" class="meter-fill sent"></div></div>
+        <p class="meter-label">Full mix → BlackHole (music + unmuted mic)</p>
         <div class="meter" aria-hidden="true"><div id="outMeter" class="meter-fill out"></div></div>
+        <p id="muteMeterHint" class="tip" hidden>
+          Mute is working in CallPatch: “Mic sent” is flat while “Mic picked up” still moves. If
+          WhatsApp still hears you, their mic is not BlackHole.
+        </p>
         <p id="routeHint" class="tip"></p>
       </section>
 
@@ -91,8 +95,7 @@
           <button id="muteBtn" class="btn live" type="button" disabled>Mute my mic</button>
         </div>
         <p id="muteHint" class="tip" hidden>
-          Mic is muted in the BlackHole mix. If they still hear you, WhatsApp’s mic is not BlackHole —
-          change it in the call More (⋯) menu (again after Powerbeats connect).
+          Mic gated in CallPatch. Confirm WhatsApp More (⋯) → Microphone → BlackHole 2ch.
         </p>
 
         <label>

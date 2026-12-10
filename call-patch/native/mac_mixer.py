@@ -225,8 +225,9 @@ class Mixer:
         self.master_gain = 1.0
         self.monitor_gain = 1.0
         self.monitor_enabled = False
-        self.mic_level = 0.0
-        self.out_level = 0.0
+        self.mic_level = 0.0  # raw mic (before mute gate)
+        self.mic_sent_level = 0.0  # what actually goes into the BlackHole mix
+        self.out_level = 0.0  # full mix written to BlackHole
         self.mode = "off"  # duplex | split | off
         self.monitor_warning = ""
         self.out_device_name = ""
@@ -273,17 +274,13 @@ class Mixer:
             self.music_pos = 0
             self.playing = False
 
-    def _update_mic_level(self, mic: np.ndarray) -> None:
-        if mic.size == 0:
-            return
-        level = float(np.sqrt(np.mean(np.square(mic))))
-        self.mic_level = (0.7 * self.mic_level) + (0.3 * min(1.0, level * 5.0))
-
-    def _update_out_level(self, block: np.ndarray) -> None:
+    def _smooth_level(self, attr: str, block: np.ndarray, scale: float) -> None:
         if block.size == 0:
+            setattr(self, attr, 0.7 * float(getattr(self, attr)))
             return
         level = float(np.sqrt(np.mean(np.square(block))))
-        self.out_level = (0.7 * self.out_level) + (0.3 * min(1.0, level * 4.0))
+        cur = float(getattr(self, attr))
+        setattr(self, attr, (0.65 * cur) + (0.35 * min(1.0, level * scale)))
 
     def _music_chunk(self, frames: int, out_ch: int) -> np.ndarray:
         music = np.zeros((frames, out_ch), dtype=np.float32)
@@ -324,19 +321,21 @@ class Mixer:
 
     def _mix(self, mic: np.ndarray, frames: int, out_ch: int) -> np.ndarray:
         mic = _match_channels(mic, out_ch)
-        # Meter shows real speech even while muted, so you can confirm mute is gating
-        self._update_mic_level(mic)
+        # Raw mic meter (moves when you talk even if muted)
+        self._smooth_level("mic_level", mic, 5.0)
         muted = self.mic_muted
         if muted:
-            mic = np.zeros((frames, out_ch), dtype=np.float32)
+            sent = np.zeros((frames, out_ch), dtype=np.float32)
         else:
-            mic = mic * self.mic_gain
+            sent = mic * self.mic_gain
+        # Sent-mic meter drops to 0 when muted — proves CallPatch gate is working
+        self._smooth_level("mic_sent_level", sent, 5.0)
         music = self._music_chunk(frames, out_ch)
         tone = self._tone_chunk(frames, out_ch)
         # Music/tone always go to BlackHole (call). Monitor is a local copy only.
-        mix = (mic + music + tone) * self.master_gain
+        mix = (sent + music + tone) * self.master_gain
         np.clip(mix, -1.0, 1.0, out=mix)
-        self._update_out_level(mix)
+        self._smooth_level("out_level", mix, 4.0)
         if self.monitor_enabled and self._monitor is not None:
             self._mon_q.append((mix * self.monitor_gain).astype(np.float32, copy=True))
         return mix
@@ -480,6 +479,7 @@ class Mixer:
         self._mon_q.clear()
         self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
         self.mic_level = 0.0
+        self.mic_sent_level = 0.0
         self.out_level = 0.0
         self.monitor_warning = ""
         self.route_hint = ""
@@ -568,6 +568,7 @@ class Mixer:
         self.playing = False
         self.monitor_enabled = False
         self.mic_level = 0.0
+        self.mic_sent_level = 0.0
         self.out_level = 0.0
         with self._lock:
             self._tone_left = 0

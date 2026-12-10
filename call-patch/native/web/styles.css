@@ -208,11 +208,47 @@ select {
   background: linear-gradient(90deg, #c45c26, #e0a21a);
 }
 
+.meter-fill.sent {
+  background: linear-gradient(90deg, #1f7a4c, #3aa06a);
+}
+
+.meter-fill.gated {
+  background: linear-gradient(90deg, #8a8a8a, #b0b0b0);
+  opacity: 0.85;
+}
+
 .checklist.warn {
   border: 2px solid rgba(163, 59, 45, 0.35);
   background: #fff6f1;
 }
 
+.checklist.warn.ok {
+  border-color: rgba(31, 122, 76, 0.45);
+  background: #f3fff8;
+}
+
 .checklist.warn h2 {
   color: var(--danger);
+}
+
+.checklist.warn.ok h2 {
+  color: var(--live);
+}
+
+.confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ink);
+}
+
+.confirm input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
 }

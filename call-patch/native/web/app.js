@@ -20,10 +20,15 @@ const muteBtn = $('muteBtn')
 const musicVol = $('musicVol')
 const micVol = $('micVol')
 const micMeter = $('micMeter')
+const micSentMeter = $('micSentMeter')
 const outMeter = $('outMeter')
+const micMeterLabel = $('micMeterLabel')
+const muteMeterHint = $('muteMeterHint')
 const statusEl = $('status')
 const muteHint = $('muteHint')
 const routeHint = $('routeHint')
+const waConfirm = $('waConfirm')
+const waBanner = $('waBanner')
 
 let seeking = false
 let wantMonitor = true
@@ -195,6 +200,13 @@ function applyStatus(s) {
   muteBtn.classList.toggle('danger', !!s.mic_muted)
   muteBtn.classList.toggle('live', !s.mic_muted)
   if (muteHint) muteHint.hidden = !(s.running && s.mic_muted)
+  if (muteMeterHint) muteMeterHint.hidden = !(s.running && s.mic_muted)
+  if (micMeterLabel) {
+    micMeterLabel.textContent = s.mic_muted
+      ? 'Mic picked up (gated — not sent to WhatsApp via CallPatch)'
+      : 'Mic picked up (your hardware)'
+  }
+  micMeter.classList.toggle('gated', !!s.mic_muted)
   if (routeHint) {
     const bits = []
     if (s.out_device_name) bits.push(`Call mix → ${s.out_device_name}`)
@@ -210,6 +222,8 @@ function applyStatus(s) {
   monitorEl.disabled = s.running
   const level = Math.max(0, Math.min(1, Number(s.mic_level) || 0))
   micMeter.style.width = `${Math.round(level * 100)}%`
+  const sent = Math.max(0, Math.min(1, Number(s.mic_sent_level) || 0))
+  if (micSentMeter) micSentMeter.style.width = `${Math.round(sent * 100)}%`
   const outLevel = Math.max(0, Math.min(1, Number(s.out_level) || 0))
   outMeter.style.width = `${Math.round(outLevel * 100)}%`
   if (typeof s.mic_gain === 'number' && document.activeElement !== micVol) {
@@ -348,10 +362,21 @@ fileEl.addEventListener('change', async () => {
 
 playBtn.addEventListener('click', async () => {
   try {
+    if (!waConfirm?.checked) {
+      alert(
+        'Before playing: in the WhatsApp call tap More (⋯) → Microphone → BlackHole 2ch, then tick the checkbox in CallPatch.\n\nIf WhatsApp stays on Powerbeats/MacBook, they will hear your voice and not the music.',
+      )
+      waBanner?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
     applyStatus(await api('/api/play/toggle', { method: 'POST' }))
   } catch (e) {
     alert(e.message)
   }
+})
+
+waConfirm?.addEventListener('change', () => {
+  waBanner?.classList.toggle('ok', !!waConfirm.checked)
 })
 
 stopBtn.addEventListener('click', async () => {

@@ -56,6 +56,7 @@ def status_payload() -> dict:
         "music_gain": mixer.music_gain,
         "mic_gain": mixer.mic_gain,
         "mic_level": mixer.mic_level,
+        "mic_sent_level": mixer.mic_sent_level,
         "out_level": mixer.out_level,
         "out_device_name": mixer.out_device_name or None,
         "route_hint": mixer.route_hint or None,
