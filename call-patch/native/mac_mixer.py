@@ -274,8 +274,6 @@ class Mixer:
         self._mon_q: collections.deque[np.ndarray] = collections.deque(maxlen=48)
         self._lock = threading.Lock()
         self.on_music_ended = None
-        self._input_lock_stop = threading.Event()
-        self._input_lock_thread: threading.Thread | None = None
 
     @property
     def running(self) -> bool:
@@ -541,70 +539,55 @@ class Mixer:
         if looks_like_bluetooth(mic_name) and self.mic_gain <= 2.5:
             self.mic_gain = 3.5
 
-        if looks_like_bluetooth(mic_name):
-            self.route_hint = (
-                "Prefer MacBook as CallPatch mic + Powerbeats only on Listen. "
-                "WhatsApp Web has no mic menu — Chrome uses Mac Sound Input / Chrome mic setting."
-            )
-        else:
-            self.route_hint = (
-                "WhatsApp Web has no mic menu. Keep Mac Sound Input = BlackHole, and set Chrome → "
-                "Site settings → Microphone → BlackHole 2ch, then reload WhatsApp."
-            )
+        self.route_hint = (
+            "WhatsApp Web has no mic menu. Mac Sound → Input = BlackHole, Chrome mic = BlackHole, "
+            "then reload WhatsApp. CallPatch mic = MacBook; Listen = Powerbeats."
+        )
 
-        self.route_hint = f"{set_system_default_input_blackhole(open_ui=False)} · {self.route_hint}"
+        # Stable path: duplex for MacBook (afternoon-proven); split for Bluetooth mics
+        duplex_err: Exception | None = None
+        try_duplex = not looks_like_bluetooth(mic_name)
+        if try_duplex:
+            try:
+                self._stream = sd.Stream(
+                    device=(mic_id, out_id),
+                    samplerate=SAMPLE_RATE,
+                    channels=(in_ch, out_ch),
+                    dtype="float32",
+                    blocksize=BLOCK,
+                    callback=self._duplex_callback,
+                )
+                self._stream.start()
+                self.mode = "duplex"
+            except Exception as e:  # noqa: BLE001
+                duplex_err = e
+                self._stream = None
 
-        # Always use split streams: mic in + BlackHole out (reliable with listen/monitor open)
-        try:
-            self._in = self._open_split_input(mic_id, in_ch)
-            self._out = sd.OutputStream(
-                device=out_id,
-                samplerate=SAMPLE_RATE,
-                channels=out_ch,
-                dtype="float32",
-                blocksize=BLOCK,
-                callback=self._out_callback,
-            )
-            self._out.start()
-            self.mode = "split"
-        except Exception as e:
-            self.stop()
-            raise RuntimeError(f"Could not start audio into BlackHole. ({e})") from e
+        if self._stream is None:
+            try:
+                self._in = self._open_split_input(mic_id, in_ch)
+                self._out = sd.OutputStream(
+                    device=out_id,
+                    samplerate=SAMPLE_RATE,
+                    channels=out_ch,
+                    dtype="float32",
+                    blocksize=BLOCK,
+                    callback=self._out_callback,
+                )
+                self._out.start()
+                self.mode = "split"
+            except Exception as e:
+                self.stop()
+                detail = f" Duplex also failed: {duplex_err}" if duplex_err else ""
+                raise RuntimeError(f"Could not start audio into BlackHole.{detail} ({e})") from e
 
-        # Open listen device whenever chosen. Music always goes to BlackHole regardless.
-        if monitor_id is not None:
+        # Listen is optional — open only when requested (avoids BT device fights / freezes)
+        if want_monitor and monitor_id is not None:
             self._start_monitor(monitor_id)
-            if not want_monitor:
-                self.monitor_enabled = False
-                self._mon_q.clear()
         else:
             self.monitor_enabled = False
 
-        # Keep fighting macOS/BT when they steal default input away from BlackHole
-        self._start_input_lock()
-
-        # Brief confirmation beep into BlackHole so Sound Input meter should move
-        with self._lock:
-            self._tone_left = int(0.35 * SAMPLE_RATE)
-            self._tone_phase = 0.0
-
-    def _start_input_lock(self) -> None:
-        self._stop_input_lock()
-        self._input_lock_stop = threading.Event()
-
-        def _loop() -> None:
-            while not self._input_lock_stop.wait(2.0):
-                set_system_default_input_blackhole(open_ui=False)
-
-        self._input_lock_thread = threading.Thread(target=_loop, name="callpatch-input-lock", daemon=True)
-        self._input_lock_thread.start()
-
-    def _stop_input_lock(self) -> None:
-        self._input_lock_stop.set()
-        self._input_lock_thread = None
-
     def stop(self) -> None:
-        self._stop_input_lock()
         for attr in ("_monitor", "_stream", "_out", "_in"):
             stream = getattr(self, attr)
             if stream is not None:

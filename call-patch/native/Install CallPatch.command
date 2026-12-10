@@ -12,14 +12,6 @@ chmod +x sync-app-runtime.sh run.sh \
   "Start CallPatch.command" \
   "Stop CallPatch.command" 2>/dev/null || true
 
-# Helps lock Mac default input to BlackHole (WhatsApp Web has no mic menu)
-if command -v brew >/dev/null 2>&1; then
-  if ! command -v SwitchAudioSource >/dev/null 2>&1; then
-    echo "Installing switchaudio-osx (locks Sound Input to BlackHole)…"
-    brew install switchaudio-osx >/dev/null 2>&1 || true
-  fi
-fi
-
 ./sync-app-runtime.sh
 
 DEST_DIR="$HOME/Applications"

@@ -260,7 +260,8 @@ sessionBtn.addEventListener('click', async () => {
       applyStatus(await api('/api/session/stop', { method: 'POST' }))
     } else {
       savePrefs()
-      wantMonitor = true
+      // Start call path first; turn listen on after with the button (more stable)
+      wantMonitor = false
       const started = await api('/api/session/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -268,15 +269,14 @@ sessionBtn.addEventListener('click', async () => {
           mic_id: Number(micEl.value),
           out_id: Number(outEl.value),
           monitor_id: Number(monitorEl.value),
-          monitor_enabled: true,
+          monitor_enabled: false,
           mic_gain: Number(micVol.value),
           music_gain: Number(musicVol.value),
         }),
       })
       applyStatus(started)
-      alert(
-        'Session started.\n\nWhatsApp Web has no mic menu.\n\n1) Mac Sound Input = BlackHole\n2) Click “Open Chrome mic settings” → set mic to BlackHole 2ch\n3) Reload web.whatsapp.com and rejoin the call\n4) Click “Test BlackHole beep” and confirm the BlackHole input meter jumps',
-      )
+      statusEl.textContent =
+        'Session live → Test BlackHole beep. Optional: Listen on earphones after audio is stable.'
     }
   } catch (e) {
     alert(e.message)
@@ -298,11 +298,9 @@ testToneBtn.addEventListener('click', async () => {
   try {
     const s = await api('/api/test-tone', { method: 'POST' })
     applyStatus(s)
-    statusEl.textContent = s.message || 'Test beep playing into BlackHole'
-    alert(
-      (s.message || 'Test beep playing.') +
-        '\n\nIf the BlackHole meter does NOT move, CallPatch is not reaching BlackHole.\nIf it DOES move but WhatsApp still hears your real mic / no music, Chrome is not using BlackHole — fix Chrome mic settings and reload WhatsApp.',
-    )
+    statusEl.textContent =
+      s.message ||
+      'Test beep playing — watch Mac Sound → Input → BlackHole meter (no popup so audio stays stable)'
   } catch (e) {
     alert(e.message)
   }
@@ -320,8 +318,7 @@ soundBtn?.addEventListener('click', async () => {
 chromeMicBtn?.addEventListener('click', async () => {
   try {
     const s = await api('/api/open-chrome-mic-settings', { method: 'POST' })
-    statusEl.textContent = s.detail || 'Opened Chrome mic settings'
-    alert(s.detail || 'Set Chrome microphone to BlackHole 2ch, then reload WhatsApp Web.')
+    statusEl.textContent = s.detail || 'Opened Chrome mic settings — pick BlackHole, reload WhatsApp'
   } catch (e) {
     alert(e.message)
   }
@@ -434,5 +431,6 @@ seek.addEventListener('pointerup', async () => {
   )
 })
 
-refreshDevices({ rescan: true }).then(poll)
-setInterval(poll, 250)
+// Don't PortAudio-rescan on every page load — that can freeze Core Audio
+refreshDevices({ rescan: false }).then(poll)
+setInterval(poll, 400)
