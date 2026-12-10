@@ -175,13 +175,20 @@ def find_blackhole_output() -> tuple[int, str] | None:
     return None
 
 
-def set_system_default_input_blackhole() -> str:
-    """Best-effort: point macOS default input at BlackHole so Chrome can see it."""
-    bh = None
-    for i, name in input_devices():
+def blackhole_input_name() -> str | None:
+    for _, name in input_devices():
         if "blackhole" in name.lower():
-            bh = name
-            break
+            return name
+    return None
+
+
+def set_system_default_input_blackhole(*, open_ui: bool = False) -> str:
+    """Point macOS default input at BlackHole so Chrome/WhatsApp Web use it.
+
+    WhatsApp Web has no in-call mic picker — it uses Chrome’s mic, which follows
+    the Mac default input (or Chrome site mic setting).
+    """
+    bh = blackhole_input_name()
     if not bh:
         return "BlackHole input not found"
 
@@ -194,19 +201,42 @@ def set_system_default_input_blackhole() -> str:
                 capture_output=True,
                 text=True,
             )
-            return f"System input set to {bh}"
+            return f"System input locked to {bh}"
         except subprocess.CalledProcessError as e:
             return f"SwitchAudioSource failed: {e.stderr or e}"
 
-    # Open Sound settings so the user can confirm Input = BlackHole
-    subprocess.run(
-        ["open", "x-apple.systempreferences:com.apple.Sound-Settings.extension"],
-        check=False,
-        capture_output=True,
-    )
+    if open_ui:
+        subprocess.run(
+            ["open", "x-apple.systempreferences:com.apple.Sound-Settings.extension"],
+            check=False,
+            capture_output=True,
+        )
     return (
-        f"Set Mac Sound → Input → {bh}. "
-        "Optional: brew install switchaudio-osx (auto-sets next time)."
+        f"Set Mac Sound → Input → {bh} (WhatsApp Web has no mic menu). "
+        "Install helper: brew install switchaudio-osx — then CallPatch can lock it automatically."
+    )
+
+
+def open_chrome_microphone_settings() -> str:
+    """Open Chrome’s microphone settings page for picking BlackHole."""
+    # chrome:// URLs must be opened by Chrome itself
+    for app in ("Google Chrome", "Chrome"):
+        try:
+            subprocess.run(
+                ["open", "-a", app, "chrome://settings/content/microphone"],
+                check=True,
+                capture_output=True,
+            )
+            return (
+                "Opened Chrome → Microphone settings. Set default mic to BlackHole 2ch, "
+                "then reload web.whatsapp.com."
+            )
+        except subprocess.CalledProcessError:
+            continue
+    subprocess.run(["open", "https://web.whatsapp.com"], check=False, capture_output=True)
+    return (
+        "Open Chrome → Settings → Privacy and security → Site settings → Microphone → "
+        "choose BlackHole 2ch, then reload WhatsApp Web."
     )
 
 
@@ -244,6 +274,8 @@ class Mixer:
         self._mon_q: collections.deque[np.ndarray] = collections.deque(maxlen=48)
         self._lock = threading.Lock()
         self.on_music_ended = None
+        self._input_lock_stop = threading.Event()
+        self._input_lock_thread: threading.Thread | None = None
 
     @property
     def running(self) -> bool:
@@ -511,16 +543,16 @@ class Mixer:
 
         if looks_like_bluetooth(mic_name):
             self.route_hint = (
-                "Powerbeats mic selected. After joining the WhatsApp call, open More (⋯) → "
-                "Microphone → BlackHole 2ch again (Chrome often switches back to the earphones)."
+                "Prefer MacBook as CallPatch mic + Powerbeats only on Listen. "
+                "WhatsApp Web has no mic menu — Chrome uses Mac Sound Input / Chrome mic setting."
             )
         else:
             self.route_hint = (
-                "In the WhatsApp call: More (⋯) → Microphone → BlackHole 2ch. "
-                "If that is wrong, mute/music will not work."
+                "WhatsApp Web has no mic menu. Keep Mac Sound Input = BlackHole, and set Chrome → "
+                "Site settings → Microphone → BlackHole 2ch, then reload WhatsApp."
             )
 
-        self.route_hint = f"{set_system_default_input_blackhole()} · {self.route_hint}"
+        self.route_hint = f"{set_system_default_input_blackhole(open_ui=False)} · {self.route_hint}"
 
         # Always use split streams: mic in + BlackHole out (reliable with listen/monitor open)
         try:
@@ -548,12 +580,31 @@ class Mixer:
         else:
             self.monitor_enabled = False
 
+        # Keep fighting macOS/BT when they steal default input away from BlackHole
+        self._start_input_lock()
+
         # Brief confirmation beep into BlackHole so Sound Input meter should move
         with self._lock:
             self._tone_left = int(0.35 * SAMPLE_RATE)
             self._tone_phase = 0.0
 
+    def _start_input_lock(self) -> None:
+        self._stop_input_lock()
+        self._input_lock_stop = threading.Event()
+
+        def _loop() -> None:
+            while not self._input_lock_stop.wait(2.0):
+                set_system_default_input_blackhole(open_ui=False)
+
+        self._input_lock_thread = threading.Thread(target=_loop, name="callpatch-input-lock", daemon=True)
+        self._input_lock_thread.start()
+
+    def _stop_input_lock(self) -> None:
+        self._input_lock_stop.set()
+        self._input_lock_thread = None
+
     def stop(self) -> None:
+        self._stop_input_lock()
         for attr in ("_monitor", "_stream", "_out", "_in"):
             stream = getattr(self, attr)
             if stream is not None:

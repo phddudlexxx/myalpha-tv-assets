@@ -18,7 +18,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from mac_mixer import Mixer, input_devices, output_devices, set_system_default_input_blackhole
+from mac_mixer import (
+    Mixer,
+    input_devices,
+    open_chrome_microphone_settings,
+    output_devices,
+    set_system_default_input_blackhole,
+)
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -231,14 +237,19 @@ class Handler(BaseHTTPRequestHandler):
                         **status_payload(),
                         "message": (
                             "Playing 3s beep into BlackHole. Open Mac Sound → Input → BlackHole 2ch — "
-                            "the input meter must jump. Then in WhatsApp: More (⋯) → Mic → BlackHole 2ch."
+                            "the input meter must jump. WhatsApp Web has no mic menu; Chrome must use BlackHole."
                         ),
                     },
                 )
                 return
 
             if path == "/api/open-sound-settings":
-                detail = set_system_default_input_blackhole()
+                detail = set_system_default_input_blackhole(open_ui=True)
+                self._json(200, {"ok": True, "detail": detail})
+                return
+
+            if path == "/api/open-chrome-mic-settings":
+                detail = open_chrome_microphone_settings()
                 self._json(200, {"ok": True, "detail": detail})
                 return
 

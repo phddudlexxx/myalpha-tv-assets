@@ -9,6 +9,7 @@ const monitorBtn = $('monitorBtn')
 const refreshBtn = $('refreshBtn')
 const testToneBtn = $('testToneBtn')
 const soundBtn = $('soundBtn')
+const chromeMicBtn = $('chromeMicBtn')
 const quitBtn = $('quitBtn')
 const fileEl = $('file')
 const fileName = $('fileName')
@@ -274,7 +275,7 @@ sessionBtn.addEventListener('click', async () => {
       })
       applyStatus(started)
       alert(
-        'Session started.\n\n1) Click “Test BlackHole beep”\n2) Confirm Mac Sound → Input → BlackHole meter jumps\n3) In WhatsApp call: More (⋯) → Microphone → BlackHole 2ch\n\nIf they hear your voice but not music, WhatsApp mic is still wrong.',
+        'Session started.\n\nWhatsApp Web has no mic menu.\n\n1) Mac Sound Input = BlackHole\n2) Click “Open Chrome mic settings” → set mic to BlackHole 2ch\n3) Reload web.whatsapp.com and rejoin the call\n4) Click “Test BlackHole beep” and confirm the BlackHole input meter jumps',
       )
     }
   } catch (e) {
@@ -300,17 +301,27 @@ testToneBtn.addEventListener('click', async () => {
     statusEl.textContent = s.message || 'Test beep playing into BlackHole'
     alert(
       (s.message || 'Test beep playing.') +
-        '\n\nIf the BlackHole meter does NOT move, CallPatch is not reaching BlackHole.\nIf it DOES move but WhatsApp still hears your real mic / no music, set WhatsApp mic to BlackHole in the call.',
+        '\n\nIf the BlackHole meter does NOT move, CallPatch is not reaching BlackHole.\nIf it DOES move but WhatsApp still hears your real mic / no music, Chrome is not using BlackHole — fix Chrome mic settings and reload WhatsApp.',
     )
   } catch (e) {
     alert(e.message)
   }
 })
 
-soundBtn.addEventListener('click', async () => {
+soundBtn?.addEventListener('click', async () => {
   try {
     const s = await api('/api/open-sound-settings', { method: 'POST' })
     statusEl.textContent = s.detail || 'Opened Sound settings'
+  } catch (e) {
+    alert(e.message)
+  }
+})
+
+chromeMicBtn?.addEventListener('click', async () => {
+  try {
+    const s = await api('/api/open-chrome-mic-settings', { method: 'POST' })
+    statusEl.textContent = s.detail || 'Opened Chrome mic settings'
+    alert(s.detail || 'Set Chrome microphone to BlackHole 2ch, then reload WhatsApp Web.')
   } catch (e) {
     alert(e.message)
   }
@@ -364,7 +375,7 @@ playBtn.addEventListener('click', async () => {
   try {
     if (!waConfirm?.checked) {
       alert(
-        'Before playing: in the WhatsApp call tap More (⋯) → Microphone → BlackHole 2ch, then tick the checkbox in CallPatch.\n\nIf WhatsApp stays on Powerbeats/MacBook, they will hear your voice and not the music.',
+        'WhatsApp Web has no mic picker.\n\nSet Chrome → Microphone → BlackHole 2ch, set Mac Sound Input → BlackHole, reload WhatsApp, then tick the checkbox.',
       )
       waBanner?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return

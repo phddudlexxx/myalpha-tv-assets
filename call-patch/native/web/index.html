@@ -20,29 +20,37 @@
       </header>
 
       <section class="panel checklist warn" id="waBanner">
-        <h2>WhatsApp must use BlackHole — or mute/music will fail</h2>
+        <h2>WhatsApp Web has no mic menu — set it in Chrome</h2>
         <p class="tip">
-          If they hear your real voice while CallPatch is muted, WhatsApp is still on MacBook /
-          Powerbeats. CallPatch cannot override that — you must change it in the call.
+          You’re right: many WhatsApp Web calls don’t show a microphone picker. WhatsApp uses whatever
+          mic <strong>Chrome</strong> gives it. That must be <strong>BlackHole 2ch</strong>.
         </p>
         <ol>
-          <li>Join the WhatsApp Web call in <strong>Chrome</strong></li>
-          <li>Click <strong>More (⋯)</strong> on the call → <strong>Microphone</strong></li>
-          <li>Choose <strong>BlackHole 2ch</strong> (not Powerbeats, not MacBook)</li>
           <li>
-            Do this <strong>again after Powerbeats connect</strong> — Chrome often switches the mic back
+            Mac Sound → Input → <strong>BlackHole 2ch</strong> (leave Output on Powerbeats if you want)
           </li>
+          <li>
+            In Chrome open WhatsApp Web → click the <strong>tune / lock icon</strong> left of the URL →
+            <strong>Site settings</strong> → Microphone → <strong>BlackHole 2ch</strong>
+          </li>
+          <li>Or Chrome Settings → Privacy and security → Site settings → Microphone → BlackHole 2ch</li>
+          <li><strong>Reload</strong> web.whatsapp.com, then join/rejoin the call</li>
+          <li>CallPatch: mic = MacBook, listen = Powerbeats, call output = BlackHole</li>
         </ol>
+        <div class="row">
+          <button id="chromeMicBtn" class="btn secondary" type="button">Open Chrome mic settings</button>
+          <button id="soundBtn" class="btn" type="button">Open Mac Sound settings</button>
+        </div>
         <label class="confirm">
           <input id="waConfirm" type="checkbox" />
-          I set WhatsApp’s call mic to BlackHole 2ch
+          Chrome mic / Mac Input is BlackHole 2ch (reloaded WhatsApp)
         </label>
       </section>
 
       <section class="panel">
         <h2>1. Devices</h2>
         <label>
-          Your microphone (MacBook recommended; Powerbeats for listen)
+          Your microphone (use MacBook — not Powerbeats)
           <select id="mic"></select>
         </label>
         <label>
@@ -50,9 +58,13 @@
           <select id="out"></select>
         </label>
         <label>
-          Listen on (your earphones / speakers)
+          Listen on (Powerbeats / speakers)
           <select id="monitor"></select>
         </label>
+        <p class="tip">
+          Using Powerbeats as the CallPatch mic makes Chrome grab that mic for WhatsApp. Prefer MacBook
+          mic here, Powerbeats only under Listen on.
+        </p>
         <div class="row">
           <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
           <button id="sessionBtn" class="btn primary" type="button">Start session</button>
@@ -60,7 +72,6 @@
         </div>
         <div class="row">
           <button id="testToneBtn" class="btn secondary" type="button" disabled>Test BlackHole beep</button>
-          <button id="soundBtn" class="btn" type="button">Open Sound settings</button>
         </div>
 
         <p class="meter-label" id="micMeterLabel">Mic picked up (your hardware)</p>
@@ -71,7 +82,7 @@
         <div class="meter" aria-hidden="true"><div id="outMeter" class="meter-fill out"></div></div>
         <p id="muteMeterHint" class="tip" hidden>
           Mute is working in CallPatch: “Mic sent” is flat while “Mic picked up” still moves. If
-          WhatsApp still hears you, their mic is not BlackHole.
+          WhatsApp still hears you, Chrome is not using BlackHole — fix Chrome mic + reload WhatsApp.
         </p>
         <p id="routeHint" class="tip"></p>
       </section>
@@ -95,7 +106,7 @@
           <button id="muteBtn" class="btn live" type="button" disabled>Mute my mic</button>
         </div>
         <p id="muteHint" class="tip" hidden>
-          Mic gated in CallPatch. Confirm WhatsApp More (⋯) → Microphone → BlackHole 2ch.
+          Mic gated in CallPatch. Chrome must be sending BlackHole into WhatsApp (reload after changing).
         </p>
 
         <label>
