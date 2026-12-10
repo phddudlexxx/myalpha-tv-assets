@@ -14,6 +14,7 @@ import math
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -175,6 +176,13 @@ def find_blackhole_output() -> tuple[int, str] | None:
     return None
 
 
+def find_blackhole_input() -> tuple[int, str] | None:
+    for i, name in input_devices():
+        if "blackhole" in name.lower():
+            return i, name
+    return None
+
+
 def blackhole_input_name() -> str | None:
     for _, name in input_devices():
         if "blackhole" in name.lower():
@@ -275,11 +283,13 @@ class Mixer:
         self._out: sd.OutputStream | None = None
         self._monitor: sd.OutputStream | None = None
         self._mic_rate = float(SAMPLE_RATE)
+        self._out_rate = float(SAMPLE_RATE)
         self._mon_rate = float(SAMPLE_RATE)
         self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
         self._mon_q: collections.deque[np.ndarray] = collections.deque(maxlen=48)
         self._lock = threading.Lock()
         self.on_music_ended = None
+        self.last_verify: dict = {}
 
     @property
     def running(self) -> bool:
@@ -383,6 +393,65 @@ class Mixer:
             self._tone_left = int(max(0.5, seconds) * SAMPLE_RATE)
             self._tone_phase = 0.0
 
+    def verify_blackhole(self, seconds: float = 1.5) -> dict:
+        """Write a beep into BlackHole and read it back — proves the cable works."""
+        if not self.running:
+            raise RuntimeError("Start session first.")
+        bh_in = find_blackhole_input()
+        if bh_in is None:
+            result = {
+                "ok": False,
+                "level": 0.0,
+                "message": "No BlackHole input device found. Reinstall BlackHole 2ch.",
+            }
+            self.last_verify = result
+            return result
+
+        in_id, in_name = bh_in
+        info = sd.query_devices(in_id)
+        in_ch = max(1, min(CHANNELS, int(info["max_input_channels"])))
+        rate = int(info.get("default_samplerate") or SAMPLE_RATE)
+        self.play_test_tone(max(2.0, seconds + 0.5))
+        time.sleep(0.15)
+        try:
+            recorded = sd.rec(
+                int(seconds * rate),
+                samplerate=rate,
+                channels=in_ch,
+                dtype="float32",
+                device=in_id,
+                blocking=True,
+            )
+        except Exception as e:  # noqa: BLE001
+            result = {
+                "ok": False,
+                "level": 0.0,
+                "message": f"Could not read BlackHole input ({in_name}): {e}",
+            }
+            self.last_verify = result
+            return result
+
+        level = float(np.sqrt(np.mean(np.square(recorded)))) if recorded.size else 0.0
+        ok = level >= 0.01
+        result = {
+            "ok": ok,
+            "level": round(level, 4),
+            "device": in_name,
+            "message": (
+                f"PASS — heard CallPatch on {in_name} (level {level:.3f}). "
+                "If WhatsApp still hears your real voice, the call is not using this BlackHole stream "
+                "(try a brand-new call, or Loopback as an alternative)."
+                if ok
+                else (
+                    f"FAIL — wrote a beep but {in_name} stayed quiet (level {level:.3f}). "
+                    "BlackHole is the problem: open Audio MIDI Setup, set BlackHole 2ch to 48000 Hz, "
+                    "or reinstall BlackHole. Alternatives: Rogue Amoeba Loopback, or a Multi-Output Device."
+                )
+            ),
+        }
+        self.last_verify = result
+        return result
+
     # --- Duplex path (proven with MacBook mic → BlackHole) ---
 
     def _duplex_callback(self, indata, outdata, frames, time_info, status):  # noqa: ANN001
@@ -391,9 +460,10 @@ class Mixer:
             mic = np.zeros((frames, out_ch), dtype=np.float32)
         else:
             mic = indata.copy()
+        # Duplex runs at stream rate; keep mix at that rate (no resample)
         outdata[:] = self._mix(mic, frames, out_ch)
 
-    # --- Split path (Bluetooth-friendly) ---
+    # --- Split path (Bluetooth-friendly / rate-matched BlackHole) ---
 
     def _mic_callback(self, indata, frames, time_info, status):  # noqa: ANN001
         mic = _to_stereo(indata.copy())
@@ -419,8 +489,19 @@ class Mixer:
 
     def _out_callback(self, outdata, frames, time_info, status):  # noqa: ANN001
         out_ch = outdata.shape[1]
-        mic = self._take_mic(frames)
-        outdata[:] = self._mix(mic, frames, out_ch)
+        # Mix at 48k using enough source frames, then resample to BlackHole's rate
+        src_frames = frames
+        if abs(self._out_rate - SAMPLE_RATE) >= 1.0:
+            src_frames = max(1, int(round(frames * SAMPLE_RATE / self._out_rate)))
+        mic = self._take_mic(src_frames)
+        mix48 = self._mix(mic, src_frames, out_ch)
+        mix = _resample(mix48, SAMPLE_RATE, self._out_rate)
+        mix = _match_channels(mix, out_ch)
+        if len(mix) >= frames:
+            outdata[:] = mix[:frames]
+        else:
+            outdata[: len(mix)] = mix
+            outdata[len(mix) :] = 0
 
     def _monitor_callback(self, outdata, frames, time_info, status):  # noqa: ANN001
         out_ch = outdata.shape[1]
@@ -545,47 +626,51 @@ class Mixer:
         if looks_like_bluetooth(mic_name) and self.mic_gain <= 2.5:
             self.mic_gain = 3.5
 
+        bh_rate = int(out_info.get("default_samplerate") or SAMPLE_RATE)
         self.route_hint = (
-            "WhatsApp Web has no mic menu. Mac Sound → Input = BlackHole, Chrome mic = BlackHole, "
-            "then reload WhatsApp. CallPatch mic = MacBook; Listen = Powerbeats."
+            f"Call output {out_name} @{bh_rate} Hz. If Chrome’s BlackHole meter stays flat during "
+            "Test/Verify, BlackHole isn’t receiving audio — fix rate in Audio MIDI Setup or try Loopback."
         )
 
-        # Stable path: duplex for MacBook (afternoon-proven); split for Bluetooth mics
-        duplex_err: Exception | None = None
-        try_duplex = not looks_like_bluetooth(mic_name)
-        if try_duplex:
-            try:
-                self._stream = sd.Stream(
-                    device=(mic_id, out_id),
-                    samplerate=SAMPLE_RATE,
-                    channels=(in_ch, out_ch),
-                    dtype="float32",
-                    blocksize=BLOCK,
-                    callback=self._duplex_callback,
-                )
-                self._stream.start()
-                self.mode = "duplex"
-            except Exception as e:  # noqa: BLE001
-                duplex_err = e
-                self._stream = None
+        # Split path: match BlackHole’s native rate (48k force often arrives silent)
+        out_rates: list[int] = []
+        for rate in (bh_rate, SAMPLE_RATE, 44100, 48000):
+            if rate not in out_rates:
+                out_rates.append(rate)
 
-        if self._stream is None:
+        last_err: Exception | None = None
+        opened = False
+        for rate in out_rates:
             try:
                 self._in = self._open_split_input(mic_id, in_ch)
                 self._out = sd.OutputStream(
                     device=out_id,
-                    samplerate=SAMPLE_RATE,
+                    samplerate=rate,
                     channels=out_ch,
                     dtype="float32",
                     blocksize=BLOCK,
                     callback=self._out_callback,
                 )
                 self._out.start()
+                self._out_rate = float(rate)
                 self.mode = "split"
-            except Exception as e:
-                self.stop()
-                detail = f" Duplex also failed: {duplex_err}" if duplex_err else ""
-                raise RuntimeError(f"Could not start audio into BlackHole.{detail} ({e})") from e
+                opened = True
+                break
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+                for attr in ("_out", "_in"):
+                    stream = getattr(self, attr)
+                    if stream is not None:
+                        try:
+                            stream.stop()
+                            stream.close()
+                        except Exception:
+                            pass
+                        setattr(self, attr, None)
+
+        if not opened:
+            self.stop()
+            raise RuntimeError(f"Could not start audio into BlackHole. ({last_err})")
 
         # Listen is optional — open only when requested (avoids BT device fights / freezes)
         if want_monitor and monitor_id is not None:

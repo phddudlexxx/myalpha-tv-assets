@@ -8,6 +8,8 @@ const sessionBtn = $('sessionBtn')
 const monitorBtn = $('monitorBtn')
 const refreshBtn = $('refreshBtn')
 const testToneBtn = $('testToneBtn')
+const verifyBtn = $('verifyBtn')
+const verifyResult = $('verifyResult')
 const soundBtn = $('soundBtn')
 const chromeMicBtn = $('chromeMicBtn')
 const quitBtn = $('quitBtn')
@@ -196,6 +198,7 @@ function applyStatus(s) {
   muteBtn.disabled = !s.running
   monitorBtn.disabled = !s.running
   testToneBtn.disabled = !s.running
+  if (verifyBtn) verifyBtn.disabled = !s.running
   playBtn.textContent = s.playing ? 'Pause' : 'Play into call'
   muteBtn.textContent = s.mic_muted ? 'Mic muted — music still on' : 'Mute my mic'
   muteBtn.classList.toggle('danger', !!s.mic_muted)
@@ -300,7 +303,24 @@ testToneBtn.addEventListener('click', async () => {
     applyStatus(s)
     statusEl.textContent =
       s.message ||
-      'Test beep playing — watch Mac Sound → Input → BlackHole meter (no popup so audio stays stable)'
+      'Test beep playing — watch the WhatsApp Chrome BlackHole level bar and Mac Sound → Input'
+  } catch (e) {
+    alert(e.message)
+  }
+})
+
+verifyBtn?.addEventListener('click', async () => {
+  try {
+    statusEl.textContent = 'Verifying BlackHole (write + read)…'
+    if (verifyResult) verifyResult.textContent = 'Running verify…'
+    const s = await api('/api/verify-blackhole', { method: 'POST' })
+    applyStatus(s)
+    const msg = s.message || (s.ok ? 'BlackHole OK' : 'BlackHole failed')
+    statusEl.textContent = msg
+    if (verifyResult) {
+      verifyResult.textContent = msg
+      verifyResult.style.color = s.ok ? 'var(--live)' : 'var(--danger)'
+    }
   } catch (e) {
     alert(e.message)
   }

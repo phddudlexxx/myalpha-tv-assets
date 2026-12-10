@@ -20,31 +20,26 @@
       </header>
 
       <section class="panel checklist warn" id="waBanner">
-        <h2>Global Chrome mic ≠ WhatsApp mic</h2>
+        <h2>Your Chrome mic is BlackHole — next prove signal reaches it</h2>
         <p class="tip">
-          Setting Chrome’s default mic to BlackHole is not enough. WhatsApp Web stores its
-          <strong>own</strong> microphone (often MacBook or Powerbeats) and keeps bypassing CallPatch
-          until you change <em>that</em> site setting and reload.
+          In your screenshot BlackHole is selected, but the level bar is empty. That usually means
+          CallPatch isn’t feeding BlackHole yet (or the sample rate is wrong). BlackHole can be the
+          weak link — we’ll test it.
         </p>
         <ol>
-          <li>Open the <strong>WhatsApp</strong> tab (not only Settings)</li>
+          <li>CallPatch: mic = MacBook, output = BlackHole → <strong>Start session</strong></li>
+          <li>Click <strong>Verify BlackHole</strong> (writes a beep and reads it back)</li>
           <li>
-            Click the <strong>tune / lock icon</strong> left of
-            <code>web.whatsapp.com</code> → <strong>Site settings</strong>
+            While testing, leave the WhatsApp Chrome mic popup open — the BlackHole bar must move
           </li>
-          <li>
-            Beside <strong>Microphone</strong>, open the device list (arrow) → choose
-            <strong>BlackHole 2ch</strong> — or click <strong>Reset permissions</strong>
-          </li>
-          <li>If you reset: reload WhatsApp → when Chrome asks, pick <strong>BlackHole 2ch</strong> → Allow</li>
-          <li>Mac Sound → Input = <strong>BlackHole 2ch</strong></li>
-          <li>End the call and start a <strong>new</strong> call (old call keeps the old mic)</li>
-          <li>CallPatch: mic = MacBook, listen = Powerbeats, then Start session → Test BlackHole beep</li>
+          <li>If Verify fails: Audio MIDI Setup → BlackHole 2ch → Format <strong>48000 Hz</strong>, or reinstall BlackHole</li>
+          <li>If Verify passes but the call still hears your real mic: start a <strong>brand-new</strong> call after setting BlackHole</li>
         </ol>
         <p class="tip">
-          Proof: with CallPatch muted, if they still hear your voice, WhatsApp site mic is still not
-          BlackHole. If Test beep makes the BlackHole input meter move but they don’t hear the beep,
-          same problem.
+          <strong>Other options if BlackHole keeps failing:</strong> Rogue Amoeba
+          <em>Loopback</em> (paid, most reliable virtual cable on Mac), or Audio MIDI Setup
+          Multi-Output (BlackHole + headphones) per the BlackHole wiki. There isn’t another free
+          drop-in that WhatsApp Web likes as much as a working BlackHole/Loopback cable.
         </p>
         <div class="row">
           <button id="chromeMicBtn" class="btn secondary" type="button">Open WhatsApp Chrome mic settings</button>
@@ -52,7 +47,7 @@
         </div>
         <label class="confirm">
           <input id="waConfirm" type="checkbox" />
-          I changed WhatsApp’s site mic to BlackHole and started a new call
+          Verify BlackHole passed (or I’m using Loopback) and I started a new WhatsApp call
         </label>
       </section>
 
@@ -81,7 +76,9 @@
         </div>
         <div class="row">
           <button id="testToneBtn" class="btn secondary" type="button" disabled>Test BlackHole beep</button>
+          <button id="verifyBtn" class="btn secondary" type="button" disabled>Verify BlackHole</button>
         </div>
+        <p id="verifyResult" class="tip"></p>
 
         <p class="meter-label" id="micMeterLabel">Mic picked up (your hardware)</p>
         <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>

@@ -71,6 +71,7 @@ def status_payload() -> dict:
         "monitor_warning": mixer.monitor_warning or None,
         "mode": mixer.mode,
         "testing_tone": mixer._tone_left > 0,
+        "last_verify": mixer.last_verify or None,
     }
 
 
@@ -236,11 +237,17 @@ class Handler(BaseHTTPRequestHandler):
                     {
                         **status_payload(),
                         "message": (
-                            "Playing 3s beep into BlackHole. Open Mac Sound → Input → BlackHole 2ch — "
-                            "the input meter must jump. WhatsApp Web has no mic menu; Chrome must use BlackHole."
+                            "Playing 3s beep into BlackHole. Keep the WhatsApp Chrome mic popup open — "
+                            "its BlackHole level bar must move. Also watch Mac Sound → Input → BlackHole."
                         ),
                     },
                 )
+                return
+
+            if path == "/api/verify-blackhole":
+                with _lock:
+                    result = mixer.verify_blackhole(1.5)
+                self._json(200, {**status_payload(), **result})
                 return
 
             if path == "/api/open-sound-settings":
