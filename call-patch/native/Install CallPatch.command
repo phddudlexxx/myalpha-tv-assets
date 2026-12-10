@@ -21,6 +21,11 @@ mkdir -p "$DEST_DIR"
 rm -rf "$DEST_APP"
 /usr/bin/ditto "CallPatch.app" "$DEST_APP"
 
+# Never copy a broken/mismatched venv into Applications — run.sh rebuilds for this Mac
+rm -rf "$DEST_APP/Contents/Resources/runtime/.venv"
+# Also clear any leftover arch-mismatched venv from a previous install next to the repo
+rm -rf "$(pwd)/.venv" 2>/dev/null || true
+
 /bin/chmod +x "$DEST_APP/Contents/MacOS/CallPatch"
 /bin/chmod +x "$DEST_APP/Contents/Resources/runtime/run.sh" 2>/dev/null || true
 /usr/bin/xattr -cr "$DEST_APP" 2>/dev/null || true

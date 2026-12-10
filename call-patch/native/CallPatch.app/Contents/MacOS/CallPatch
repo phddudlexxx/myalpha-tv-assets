@@ -63,10 +63,14 @@ def which(cmd: str) -> str | None:
 
 
 def main() -> int:
+    # Prefer Homebrew arm64 paths first so run.sh does not pick a Rosetta python3
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ.get(
         "PATH", ""
     )
     os.environ["TK_SILENCE_DEPRECATION"] = "1"
+    # Avoid inherited arch flags that force x86_64 under Rosetta
+    os.environ.pop("ARCHFLAGS", None)
+    os.environ.pop("_PYTHON_HOST_PLATFORM", None)
 
     here = Path(__file__).resolve()
     contents = here.parent.parent
