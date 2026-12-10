@@ -626,53 +626,73 @@ class Mixer:
         if looks_like_bluetooth(mic_name) and self.mic_gain <= 2.5:
             self.mic_gain = 3.5
 
-        bh_rate = int(out_info.get("default_samplerate") or SAMPLE_RATE)
         self.route_hint = (
-            f"Call output {out_name} @{bh_rate} Hz. If Chrome’s BlackHole meter stays flat during "
-            "Test/Verify, BlackHole isn’t receiving audio — fix rate in Audio MIDI Setup or try Loopback."
+            f"Call mix → {out_name}. Use MacBook mic (not Powerbeats). "
+            "Unmute in CallPatch. Chrome/WhatsApp mic must stay BlackHole."
         )
+        self._out_rate = float(SAMPLE_RATE)
 
-        # Split path: match BlackHole’s native rate (48k force often arrives silent)
-        out_rates: list[int] = []
-        for rate in (bh_rate, SAMPLE_RATE, 44100, 48000):
-            if rate not in out_rates:
-                out_rates.append(rate)
-
-        last_err: Exception | None = None
-        opened = False
-        for rate in out_rates:
+        # Proven path: duplex MacBook → BlackHole @ 48 kHz (worked when the call succeeded)
+        duplex_err: Exception | None = None
+        try_duplex = not looks_like_bluetooth(mic_name)
+        if try_duplex:
             try:
-                self._in = self._open_split_input(mic_id, in_ch)
-                self._out = sd.OutputStream(
-                    device=out_id,
-                    samplerate=rate,
-                    channels=out_ch,
+                self._stream = sd.Stream(
+                    device=(mic_id, out_id),
+                    samplerate=SAMPLE_RATE,
+                    channels=(in_ch, out_ch),
                     dtype="float32",
                     blocksize=BLOCK,
-                    callback=self._out_callback,
+                    callback=self._duplex_callback,
                 )
-                self._out.start()
-                self._out_rate = float(rate)
-                self.mode = "split"
-                opened = True
-                break
+                self._stream.start()
+                self.mode = "duplex"
             except Exception as e:  # noqa: BLE001
-                last_err = e
-                for attr in ("_out", "_in"):
-                    stream = getattr(self, attr)
-                    if stream is not None:
-                        try:
-                            stream.stop()
-                            stream.close()
-                        except Exception:
-                            pass
-                        setattr(self, attr, None)
+                duplex_err = e
+                self._stream = None
 
-        if not opened:
-            self.stop()
-            raise RuntimeError(f"Could not start audio into BlackHole. ({last_err})")
+        if self._stream is None:
+            # Fallback for Bluetooth mics / duplex failure
+            bh_rate = int(out_info.get("default_samplerate") or SAMPLE_RATE)
+            out_rates: list[int] = []
+            for rate in (SAMPLE_RATE, bh_rate, 44100):
+                if rate not in out_rates:
+                    out_rates.append(rate)
+            last_err: Exception | None = None
+            opened = False
+            for rate in out_rates:
+                try:
+                    self._in = self._open_split_input(mic_id, in_ch)
+                    self._out = sd.OutputStream(
+                        device=out_id,
+                        samplerate=rate,
+                        channels=out_ch,
+                        dtype="float32",
+                        blocksize=BLOCK,
+                        callback=self._out_callback,
+                    )
+                    self._out.start()
+                    self._out_rate = float(rate)
+                    self.mode = "split"
+                    opened = True
+                    break
+                except Exception as e:  # noqa: BLE001
+                    last_err = e
+                    for attr in ("_out", "_in"):
+                        stream = getattr(self, attr)
+                        if stream is not None:
+                            try:
+                                stream.stop()
+                                stream.close()
+                            except Exception:
+                                pass
+                            setattr(self, attr, None)
+            if not opened:
+                self.stop()
+                detail = f" Duplex also failed: {duplex_err}" if duplex_err else ""
+                raise RuntimeError(f"Could not start audio into BlackHole.{detail} ({last_err})")
 
-        # Listen is optional — open only when requested (avoids BT device fights / freezes)
+        # Listen is optional — enable with the button after session is live
         if want_monitor and monitor_id is not None:
             self._start_monitor(monitor_id)
         else:
