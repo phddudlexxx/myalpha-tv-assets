@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CallPatch</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Syne:wght@700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <p class="brand">CallPatch</p>
+        <p class="tag">Play into WhatsApp · hear the mix · mute yourself · talk over the track.</p>
+      </header>
+
+      <section class="panel checklist warn" id="waBanner">
+        <h2>Your Chrome mic is BlackHole — next prove signal reaches it</h2>
+        <p class="tip">
+          In your screenshot BlackHole is selected, but the level bar is empty. That usually means
+          CallPatch isn’t feeding BlackHole yet (or the sample rate is wrong). BlackHole can be the
+          weak link — we’ll test it.
+        </p>
+        <ol>
+          <li>CallPatch: mic = MacBook, output = BlackHole → <strong>Start session</strong></li>
+          <li>Click <strong>Verify BlackHole</strong> (writes a beep and reads it back)</li>
+          <li>
+            While testing, leave the WhatsApp Chrome mic popup open — the BlackHole bar must move
+          </li>
+          <li>If Verify fails: Audio MIDI Setup → BlackHole 2ch → Format <strong>48000 Hz</strong>, or reinstall BlackHole</li>
+          <li>If Verify passes but the call still hears your real mic: start a <strong>brand-new</strong> call after setting BlackHole</li>
+        </ol>
+        <p class="tip">
+          <strong>Other options if BlackHole keeps failing:</strong> Rogue Amoeba
+          <em>Loopback</em> (paid, most reliable virtual cable on Mac), or Audio MIDI Setup
+          Multi-Output (BlackHole + headphones) per the BlackHole wiki. There isn’t another free
+          drop-in that WhatsApp Web likes as much as a working BlackHole/Loopback cable.
+        </p>
+        <div class="row">
+          <button id="chromeMicBtn" class="btn secondary" type="button">Open WhatsApp Chrome mic settings</button>
+          <button id="soundBtn" class="btn" type="button">Open Mac Sound settings</button>
+        </div>
+        <label class="confirm">
+          <input id="waConfirm" type="checkbox" />
+          Verify BlackHole passed (or I’m using Loopback) and I started a new WhatsApp call
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2>1. Devices</h2>
+        <label>
+          Your microphone (use MacBook — not Powerbeats)
+          <select id="mic"></select>
+        </label>
+        <label>
+          Call output (forced to BlackHole)
+          <select id="out"></select>
+        </label>
+        <label>
+          Listen on (Powerbeats / speakers)
+          <select id="monitor"></select>
+        </label>
+        <p class="tip">
+          Don’t use Powerbeats as CallPatch mic — Chrome/WhatsApp will grab that hardware mic and
+          bypass BlackHole.
+        </p>
+        <div class="row">
+          <button id="refreshBtn" class="btn" type="button">Refresh devices</button>
+          <button id="sessionBtn" class="btn primary" type="button">Start session</button>
+          <button id="monitorBtn" class="btn" type="button" disabled>Listen on earphones</button>
+        </div>
+        <div class="row">
+          <button id="testToneBtn" class="btn secondary" type="button" disabled>Test BlackHole beep</button>
+          <button id="verifyBtn" class="btn secondary" type="button" disabled>Verify BlackHole</button>
+        </div>
+        <p id="verifyResult" class="tip"></p>
+
+        <p class="meter-label" id="micMeterLabel">Mic picked up (your hardware)</p>
+        <div class="meter" aria-hidden="true"><div id="micMeter" class="meter-fill"></div></div>
+        <p class="meter-label">Mic sent into BlackHole (drops when muted)</p>
+        <div class="meter" aria-hidden="true"><div id="micSentMeter" class="meter-fill sent"></div></div>
+        <p class="meter-label">Full mix → BlackHole (music + unmuted mic)</p>
+        <div class="meter" aria-hidden="true"><div id="outMeter" class="meter-fill out"></div></div>
+        <p id="muteMeterHint" class="tip" hidden>
+          Mute is working in CallPatch. If WhatsApp still hears you, fix WhatsApp’s site mic (above),
+          then start a new call.
+        </p>
+        <p id="routeHint" class="tip"></p>
+      </section>
+
+      <section class="panel">
+        <h2>2. Meeting audio</h2>
+        <div class="file-row">
+          <label class="btn secondary file-btn">
+            Choose file…
+            <input id="file" type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov,.mkv" hidden />
+          </label>
+          <p id="fileName">No file loaded</p>
+        </div>
+
+        <p id="clock" class="clock">0:00 / 0:00</p>
+        <input id="seek" type="range" min="0" max="0" step="0.1" value="0" />
+
+        <div class="row">
+          <button id="playBtn" class="btn primary" type="button" disabled>Play into call</button>
+          <button id="stopBtn" class="btn" type="button" disabled>Stop</button>
+          <button id="muteBtn" class="btn live" type="button" disabled>Mute my mic</button>
+        </div>
+        <p id="muteHint" class="tip" hidden>
+          Mic gated in CallPatch. WhatsApp only hears BlackHole after a new call with the site mic fixed.
+        </p>
+
+        <label>
+          Mic loudness
+          <input id="micVol" type="range" min="0.5" max="8" step="0.1" value="2.5" />
+        </label>
+        <label>
+          Music loudness
+          <input id="musicVol" type="range" min="0" max="2" step="0.05" value="0.85" />
+        </label>
+
+        <p id="status" class="status">Session off</p>
+        <div class="row">
+          <button id="quitBtn" class="btn danger" type="button">Quit CallPatch</button>
+        </div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

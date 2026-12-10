@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.venv/
+CallPatch.app/Contents/Resources/runtime/.venv/
