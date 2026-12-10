@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id)
-const STORE = 'callpatch.devices.v2'
+const STORE = 'callpatch.devices.v3'
 
 const micEl = $('mic')
 const outEl = $('out')
@@ -7,6 +7,8 @@ const monitorEl = $('monitor')
 const sessionBtn = $('sessionBtn')
 const monitorBtn = $('monitorBtn')
 const refreshBtn = $('refreshBtn')
+const testToneBtn = $('testToneBtn')
+const soundBtn = $('soundBtn')
 const quitBtn = $('quitBtn')
 const fileEl = $('file')
 const fileName = $('fileName')
@@ -18,8 +20,10 @@ const muteBtn = $('muteBtn')
 const musicVol = $('musicVol')
 const micVol = $('micVol')
 const micMeter = $('micMeter')
+const outMeter = $('outMeter')
 const statusEl = $('status')
 const muteHint = $('muteHint')
+const routeHint = $('routeHint')
 
 let seeking = false
 let wantMonitor = true
@@ -90,16 +94,15 @@ function pickByName(devices, name) {
 }
 
 function pickMic(devices, prefs) {
-  const bt = devices.find((d) => isBluetoothName(d.name) && !d.name.toLowerCase().includes('blackhole'))
-  // When earphones are connected, use them as the mic (user request)
-  if (bt) return bt.id
+  // Prefer saved choice; otherwise MacBook first (WhatsApp steals BT mic often)
   const saved = pickByName(devices, prefs.micName)
   if (saved != null) return saved
   const scored = devices.map((d) => {
     const l = d.name.toLowerCase()
     let score = 0
     if (l.includes('blackhole') || l.includes('multi-output')) score -= 100
-    if (l.includes('macbook') || l.includes('built-in')) score += 12
+    if (l.includes('macbook') || l.includes('built-in')) score += 20
+    if (isBluetoothName(d.name)) score += 10
     if (l.includes('usb')) score += 7
     if (l.includes('microphone') && !l.includes('macbook')) score += 4
     return { d, score }
@@ -109,14 +112,10 @@ function pickMic(devices, prefs) {
 }
 
 function pickOut(devices, prefs) {
-  const saved = pickByName(devices, prefs.outName)
-  if (saved != null && String(devices.find((d) => d.id === saved)?.name || '')
-    .toLowerCase()
-    .includes('blackhole')) {
-    return saved
-  }
   const bh = devices.find((d) => d.name.toLowerCase().includes('blackhole'))
   if (bh) return bh.id
+  const saved = pickByName(devices, prefs.outName)
+  if (saved != null) return saved
   const multi = devices.find((d) => d.name.toLowerCase().includes('multi'))
   return multi?.id ?? devices[0]?.id
 }
@@ -129,7 +128,6 @@ function pickMonitor(devices, outId, prefs, micName) {
   const bt = devices.find(
     (d) => d.id !== outId && isBluetoothName(d.name) && !d.name.toLowerCase().includes('blackhole'),
   )
-  // Prefer live Bluetooth earphones for listen whenever they are connected
   if (bt) return bt.id
   if (saved != null) return saved
   const scored = devices
@@ -191,12 +189,18 @@ function applyStatus(s) {
   stopBtn.disabled = !s.running
   muteBtn.disabled = !s.running
   monitorBtn.disabled = !s.running
+  testToneBtn.disabled = !s.running
   playBtn.textContent = s.playing ? 'Pause' : 'Play into call'
   muteBtn.textContent = s.mic_muted ? 'Mic muted — music still on' : 'Mute my mic'
   muteBtn.classList.toggle('danger', !!s.mic_muted)
   muteBtn.classList.toggle('live', !s.mic_muted)
-  if (muteHint) {
-    muteHint.hidden = !(s.running && s.mic_muted)
+  if (muteHint) muteHint.hidden = !(s.running && s.mic_muted)
+  if (routeHint) {
+    const bits = []
+    if (s.out_device_name) bits.push(`Call mix → ${s.out_device_name}`)
+    if (s.route_hint) bits.push(s.route_hint)
+    if (s.testing_tone) bits.push('Test beep playing — watch BlackHole input meter')
+    routeHint.textContent = bits.join(' · ')
   }
   if (s.running) wantMonitor = !!s.monitor_enabled
   monitorBtn.textContent = s.monitor_enabled ? 'Listening on earphones — on' : 'Listen on earphones'
@@ -206,6 +210,8 @@ function applyStatus(s) {
   monitorEl.disabled = s.running
   const level = Math.max(0, Math.min(1, Number(s.mic_level) || 0))
   micMeter.style.width = `${Math.round(level * 100)}%`
+  const outLevel = Math.max(0, Math.min(1, Number(s.out_level) || 0))
+  outMeter.style.width = `${Math.round(outLevel * 100)}%`
   if (typeof s.mic_gain === 'number' && document.activeElement !== micVol) {
     micVol.value = String(s.mic_gain)
   }
@@ -221,16 +227,12 @@ async function poll() {
 
 refreshBtn.addEventListener('click', async () => {
   try {
-    statusEl.textContent = 'Rescanning audio devices (Bluetooth)…'
+    statusEl.textContent = 'Rescanning audio devices…'
     const data = await refreshDevices({ rescan: true })
     applyStatus(await api('/api/status'))
-    if (data.ended_session) {
-      statusEl.textContent =
-        'Session ended so devices could rescan. Pick Powerbeats for mic + listen, keep BlackHole as call output, then Start session'
-    } else {
-      statusEl.textContent =
-        'Devices refreshed — pick Powerbeats for mic + listen, keep BlackHole as call output, then Start session'
-    }
+    statusEl.textContent = data.ended_session
+      ? 'Session ended for rescan. Pick devices, Start session, then Test BlackHole beep.'
+      : 'Devices refreshed. Start session, then Test BlackHole beep.'
   } catch (e) {
     alert(e.message)
   }
@@ -244,19 +246,21 @@ sessionBtn.addEventListener('click', async () => {
     } else {
       savePrefs()
       wantMonitor = true
-      applyStatus(
-        await api('/api/session/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mic_id: Number(micEl.value),
-            out_id: Number(outEl.value),
-            monitor_id: Number(monitorEl.value),
-            monitor_enabled: true,
-            mic_gain: Number(micVol.value),
-            music_gain: Number(musicVol.value),
-          }),
+      const started = await api('/api/session/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mic_id: Number(micEl.value),
+          out_id: Number(outEl.value),
+          monitor_id: Number(monitorEl.value),
+          monitor_enabled: true,
+          mic_gain: Number(micVol.value),
+          music_gain: Number(musicVol.value),
         }),
+      })
+      applyStatus(started)
+      alert(
+        'Session started.\n\n1) Click “Test BlackHole beep”\n2) Confirm Mac Sound → Input → BlackHole meter jumps\n3) In WhatsApp call: More (⋯) → Microphone → BlackHole 2ch\n\nIf they hear your voice but not music, WhatsApp mic is still wrong.',
       )
     }
   } catch (e) {
@@ -275,13 +279,36 @@ monitorBtn.addEventListener('click', async () => {
   }
 })
 
+testToneBtn.addEventListener('click', async () => {
+  try {
+    const s = await api('/api/test-tone', { method: 'POST' })
+    applyStatus(s)
+    statusEl.textContent = s.message || 'Test beep playing into BlackHole'
+    alert(
+      (s.message || 'Test beep playing.') +
+        '\n\nIf the BlackHole meter does NOT move, CallPatch is not reaching BlackHole.\nIf it DOES move but WhatsApp still hears your real mic / no music, set WhatsApp mic to BlackHole in the call.',
+    )
+  } catch (e) {
+    alert(e.message)
+  }
+})
+
+soundBtn.addEventListener('click', async () => {
+  try {
+    const s = await api('/api/open-sound-settings', { method: 'POST' })
+    statusEl.textContent = s.detail || 'Opened Sound settings'
+  } catch (e) {
+    alert(e.message)
+  }
+})
+
 quitBtn?.addEventListener('click', async () => {
-  if (!confirm('Quit CallPatch completely? You can start it again from the Dock or Install.')) return
+  if (!confirm('Quit CallPatch completely?')) return
   try {
     statusEl.textContent = 'Quitting…'
     await api('/api/shutdown', { method: 'POST' })
   } catch {
-    // Server may die before responding
+    // server may die before responding
   }
   statusEl.textContent = 'CallPatch quit. Close this tab.'
 })
@@ -298,7 +325,6 @@ function syncMonitorPick() {
 }
 
 micEl.addEventListener('change', () => {
-  // If user picks BT mic, also aim listen at the same earphones when possible
   syncMonitorPick()
   savePrefs()
 })

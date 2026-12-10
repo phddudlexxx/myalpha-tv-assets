@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from mac_mixer import Mixer, input_devices, output_devices
+from mac_mixer import Mixer, input_devices, output_devices, set_system_default_input_blackhole
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -56,10 +56,14 @@ def status_payload() -> dict:
         "music_gain": mixer.music_gain,
         "mic_gain": mixer.mic_gain,
         "mic_level": mixer.mic_level,
+        "out_level": mixer.out_level,
+        "out_device_name": mixer.out_device_name or None,
+        "route_hint": mixer.route_hint or None,
         "monitor_enabled": mixer.monitor_enabled,
         "monitor_id": mixer.monitor_id,
         "monitor_warning": mixer.monitor_warning or None,
         "mode": mixer.mode,
+        "testing_tone": mixer._tone_left > 0,
     }
 
 
@@ -215,6 +219,26 @@ class Handler(BaseHTTPRequestHandler):
                 with _lock:
                     mixer.set_mic_muted(not mixer.mic_muted)
                 self._json(200, status_payload())
+                return
+
+            if path == "/api/test-tone":
+                with _lock:
+                    mixer.play_test_tone(3.0)
+                self._json(
+                    200,
+                    {
+                        **status_payload(),
+                        "message": (
+                            "Playing 3s beep into BlackHole. Open Mac Sound → Input → BlackHole 2ch — "
+                            "the input meter must jump. Then in WhatsApp: More (⋯) → Mic → BlackHole 2ch."
+                        ),
+                    },
+                )
+                return
+
+            if path == "/api/open-sound-settings":
+                detail = set_system_default_input_blackhole()
+                self._json(200, {"ok": True, "detail": detail})
                 return
 
             if path == "/api/music-gain":

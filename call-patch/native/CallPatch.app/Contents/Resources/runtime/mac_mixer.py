@@ -10,6 +10,8 @@ Optional monitor stream: same mix on earphones/speakers so you hear what they he
 from __future__ import annotations
 
 import collections
+import math
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -166,6 +168,48 @@ def _resample(block: np.ndarray, src_rate: float, dst_rate: float) -> np.ndarray
     return out
 
 
+def find_blackhole_output() -> tuple[int, str] | None:
+    for i, name in output_devices():
+        if "blackhole" in name.lower():
+            return i, name
+    return None
+
+
+def set_system_default_input_blackhole() -> str:
+    """Best-effort: point macOS default input at BlackHole so Chrome can see it."""
+    bh = None
+    for i, name in input_devices():
+        if "blackhole" in name.lower():
+            bh = name
+            break
+    if not bh:
+        return "BlackHole input not found"
+
+    switch = shutil.which("SwitchAudioSource")
+    if switch:
+        try:
+            subprocess.run(
+                [switch, "-t", "input", "-s", bh],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return f"System input set to {bh}"
+        except subprocess.CalledProcessError as e:
+            return f"SwitchAudioSource failed: {e.stderr or e}"
+
+    # Open Sound settings so the user can confirm Input = BlackHole
+    subprocess.run(
+        ["open", "x-apple.systempreferences:com.apple.Sound-Settings.extension"],
+        check=False,
+        capture_output=True,
+    )
+    return (
+        f"Set Mac Sound → Input → {bh}. "
+        "Optional: brew install switchaudio-osx (auto-sets next time)."
+    )
+
+
 class Mixer:
     def __init__(self) -> None:
         self.mic_id = 0
@@ -182,8 +226,13 @@ class Mixer:
         self.monitor_gain = 1.0
         self.monitor_enabled = False
         self.mic_level = 0.0
+        self.out_level = 0.0
         self.mode = "off"  # duplex | split | off
         self.monitor_warning = ""
+        self.out_device_name = ""
+        self.route_hint = ""
+        self._tone_left = 0  # frames of test tone remaining
+        self._tone_phase = 0.0
         self._stream: sd.Stream | None = None
         self._in: sd.InputStream | None = None
         self._out: sd.OutputStream | None = None
@@ -230,6 +279,12 @@ class Mixer:
         level = float(np.sqrt(np.mean(np.square(mic))))
         self.mic_level = (0.7 * self.mic_level) + (0.3 * min(1.0, level * 5.0))
 
+    def _update_out_level(self, block: np.ndarray) -> None:
+        if block.size == 0:
+            return
+        level = float(np.sqrt(np.mean(np.square(block))))
+        self.out_level = (0.7 * self.out_level) + (0.3 * min(1.0, level * 4.0))
+
     def _music_chunk(self, frames: int, out_ch: int) -> np.ndarray:
         music = np.zeros((frames, out_ch), dtype=np.float32)
         with self._lock:
@@ -249,6 +304,24 @@ class Mixer:
                 music *= self.music_gain
         return music
 
+    def _tone_chunk(self, frames: int, out_ch: int) -> np.ndarray:
+        """Loud 880 Hz beep used to verify BlackHole is receiving CallPatch audio."""
+        with self._lock:
+            left = self._tone_left
+            phase = self._tone_phase
+            if left <= 0:
+                return np.zeros((frames, out_ch), dtype=np.float32)
+            n = min(frames, left)
+            t = (np.arange(n, dtype=np.float32) + phase) / SAMPLE_RATE
+            wave = (0.55 * np.sin(2.0 * math.pi * 880.0 * t)).astype(np.float32)
+            chunk = np.repeat(wave.reshape(-1, 1), out_ch, axis=1)
+            if n < frames:
+                pad = np.zeros((frames - n, out_ch), dtype=np.float32)
+                chunk = np.concatenate([chunk, pad], axis=0)
+            self._tone_left = left - n
+            self._tone_phase = phase + n
+            return chunk
+
     def _mix(self, mic: np.ndarray, frames: int, out_ch: int) -> np.ndarray:
         mic = _match_channels(mic, out_ch)
         # Meter shows real speech even while muted, so you can confirm mute is gating
@@ -259,12 +332,21 @@ class Mixer:
         else:
             mic = mic * self.mic_gain
         music = self._music_chunk(frames, out_ch)
-        # Music always goes to BlackHole (call). Monitor is a local copy only.
-        mix = (mic + music) * self.master_gain
+        tone = self._tone_chunk(frames, out_ch)
+        # Music/tone always go to BlackHole (call). Monitor is a local copy only.
+        mix = (mic + music + tone) * self.master_gain
         np.clip(mix, -1.0, 1.0, out=mix)
+        self._update_out_level(mix)
         if self.monitor_enabled and self._monitor is not None:
             self._mon_q.append((mix * self.monitor_gain).astype(np.float32, copy=True))
         return mix
+
+    def play_test_tone(self, seconds: float = 3.0) -> None:
+        if not self.running:
+            raise RuntimeError("Start session first (call output must be BlackHole).")
+        with self._lock:
+            self._tone_left = int(max(0.5, seconds) * SAMPLE_RATE)
+            self._tone_phase = 0.0
 
     # --- Duplex path (proven with MacBook mic → BlackHole) ---
 
@@ -398,10 +480,27 @@ class Mixer:
         self._mon_q.clear()
         self._mic_buf = np.zeros((0, CHANNELS), dtype=np.float32)
         self.mic_level = 0.0
+        self.out_level = 0.0
         self.monitor_warning = ""
+        self.route_hint = ""
+        with self._lock:
+            self._tone_left = 0
+
+        # Always send the call mix to BlackHole — correct wrong picker silently when possible
+        out_info = sd.query_devices(out_id)
+        out_name = str(out_info.get("name") or "")
+        if "blackhole" not in out_name.lower():
+            bh = find_blackhole_output()
+            if bh is None:
+                raise RuntimeError(
+                    "BlackHole 2ch is required as Call output. Install BlackHole, then Refresh devices."
+                )
+            out_id, out_name = bh
+            self.out_id = out_id
+            out_info = sd.query_devices(out_id)
+        self.out_device_name = out_name
 
         in_info = sd.query_devices(mic_id)
-        out_info = sd.query_devices(out_id)
         in_ch = max(1, min(CHANNELS, int(in_info["max_input_channels"])))
         out_ch = max(1, min(CHANNELS, int(out_info["max_output_channels"])))
         mic_name = str(in_info.get("name") or "")
@@ -410,42 +509,35 @@ class Mixer:
         if looks_like_bluetooth(mic_name) and self.mic_gain <= 2.5:
             self.mic_gain = 3.5
 
-        duplex_err: Exception | None = None
-        # Afternoon-proven path first (unless clearly a BT headset mic)
-        try_duplex = not looks_like_bluetooth(mic_name)
-        if try_duplex:
-            try:
-                self._stream = sd.Stream(
-                    device=(mic_id, out_id),
-                    samplerate=SAMPLE_RATE,
-                    channels=(in_ch, out_ch),
-                    dtype="float32",
-                    blocksize=BLOCK,
-                    callback=self._duplex_callback,
-                )
-                self._stream.start()
-                self.mode = "duplex"
-            except Exception as e:  # noqa: BLE001
-                duplex_err = e
-                self._stream = None
+        if looks_like_bluetooth(mic_name):
+            self.route_hint = (
+                "Powerbeats mic selected. After joining the WhatsApp call, open More (⋯) → "
+                "Microphone → BlackHole 2ch again (Chrome often switches back to the earphones)."
+            )
+        else:
+            self.route_hint = (
+                "In the WhatsApp call: More (⋯) → Microphone → BlackHole 2ch. "
+                "If that is wrong, mute/music will not work."
+            )
 
-        if self._stream is None:
-            try:
-                self._in = self._open_split_input(mic_id, in_ch)
-                self._out = sd.OutputStream(
-                    device=out_id,
-                    samplerate=SAMPLE_RATE,
-                    channels=out_ch,
-                    dtype="float32",
-                    blocksize=BLOCK,
-                    callback=self._out_callback,
-                )
-                self._out.start()
-                self.mode = "split"
-            except Exception as e:
-                self.stop()
-                detail = f" Duplex also failed: {duplex_err}" if duplex_err else ""
-                raise RuntimeError(f"Could not start audio.{detail} ({e})") from e
+        self.route_hint = f"{set_system_default_input_blackhole()} · {self.route_hint}"
+
+        # Always use split streams: mic in + BlackHole out (reliable with listen/monitor open)
+        try:
+            self._in = self._open_split_input(mic_id, in_ch)
+            self._out = sd.OutputStream(
+                device=out_id,
+                samplerate=SAMPLE_RATE,
+                channels=out_ch,
+                dtype="float32",
+                blocksize=BLOCK,
+                callback=self._out_callback,
+            )
+            self._out.start()
+            self.mode = "split"
+        except Exception as e:
+            self.stop()
+            raise RuntimeError(f"Could not start audio into BlackHole. ({e})") from e
 
         # Open listen device whenever chosen. Music always goes to BlackHole regardless.
         if monitor_id is not None:
@@ -455,6 +547,11 @@ class Mixer:
                 self._mon_q.clear()
         else:
             self.monitor_enabled = False
+
+        # Brief confirmation beep into BlackHole so Sound Input meter should move
+        with self._lock:
+            self._tone_left = int(0.35 * SAMPLE_RATE)
+            self._tone_phase = 0.0
 
     def stop(self) -> None:
         for attr in ("_monitor", "_stream", "_out", "_in"):
@@ -471,6 +568,9 @@ class Mixer:
         self.playing = False
         self.monitor_enabled = False
         self.mic_level = 0.0
+        self.out_level = 0.0
+        with self._lock:
+            self._tone_left = 0
         self.mode = "off"
 
     def set_monitor_enabled(self, enabled: bool) -> None:
